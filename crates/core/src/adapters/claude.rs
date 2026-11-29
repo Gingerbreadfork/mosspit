@@ -334,7 +334,7 @@ impl ClaudeBackend {
             .instructions
             .clone()
             .filter(|text| !text.trim().is_empty());
-        let wanted = Launch {
+        let mut wanted = Launch {
             folder: run.folder.clone(),
             access: run.access,
             model: model.filter(|model| *model != "default").map(str::to_owned),
@@ -350,6 +350,13 @@ impl ClaudeBackend {
             .as_ref()
             .and_then(|session| processes.get(session).cloned())
             .filter(|process| !process.is_closed());
+        // A process already running a carried message keeps its effort for that turn, and a
+        // changed effort waits for the turn after.
+        if let Some(process) = &running
+            && !lock(&process.live).carried.is_empty()
+        {
+            wanted.effort.clone_from(&process.launch.effort);
+        }
         let process = match running {
             Some(process) if process.busy() => return Err(invalid(BUSY)),
             Some(process) if process.launch.needs_restart(&wanted) => {

@@ -18,6 +18,7 @@
     "allow-new-bot",
     "allow-edit-bot",
     "allow-move-bot",
+    "allow-set-effort",
     "allow-delete-bot",
     "allow-new-conversation",
     "allow-conversations",

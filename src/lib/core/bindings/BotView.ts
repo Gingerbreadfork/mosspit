@@ -65,6 +65,11 @@ codex: CodexSettings | null,
  */
 agent: AgentSettings | null, 
 /**
+ * The thinking effort of a bot on ChatGPT, Claude Code or an OpenAI-compatible server,
+ * empty for the default. An agent keeps its own among its options.
+ */
+effort: string, 
+/**
  * The Hermes bot it runs on, empty for the server's default agent.
  */
 handle: string, 

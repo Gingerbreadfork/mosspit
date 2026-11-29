@@ -118,7 +118,7 @@ An address that starts with `http://` and is not on your own computer is noted a
 
 ### Make a bot and say hello
 
-Press **New** or Ctrl+N. Give the bot a name and a role, choose its backend, and choose a model or, on Hermes, which of the server's bots it runs as. On your ChatGPT subscription or Claude Code you also choose its thinking effort, its folder and what it may do there. On a command-line agent you choose its folder and whichever options the agent offers, such as its model, thinking effort and mode. Instructions are optional: write your own, start from an example, or press **Draft with an interview**. **Try it** on the right is a scratch conversation that uses what you have written, and nothing in it is saved.
+Press **New** or Ctrl+N. Give the bot a name and a role, choose its backend, and choose a model or, on Hermes, which of the server's bots it runs as. On your ChatGPT subscription or Claude Code you also choose its thinking effort, its folder and what it may do there. On a command-line agent you choose its folder and whichever options the agent offers, such as its model, thinking effort and mode. On a server that speaks the OpenAI chat API you may choose its thinking effort, which starts on the server's own default. Not every server or model takes one, and if the server refuses it, the conversation says so and you set it back to the default. Instructions are optional: write your own, start from an example, or press **Draft with an interview**. **Try it** on the right is a scratch conversation that uses what you have written, and nothing in it is saved.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/bot-editor-dark.webp">
@@ -128,6 +128,8 @@ Press **New** or Ctrl+N. Give the bot a name and a role, choose its backend, and
 Press **Create**, type in the message box at the bottom and press Enter.
 
 You can change a bot's backend and model whenever it isn't working on something. Choose them in **Edit**, or press the model beside **Attach** in the message box for a quick change of just those two. The bot carries on in the same conversation, and a line in it says where the bot now runs. The new backend hasn't seen what was said, so your next message takes the conversation so far along with it. A long conversation takes its most recent part, attachments go by their names, and tool calls are named in a few words. A bot's older conversations move the same way when you next write in them.
+
+Beside the model, a small brain and a word say how hard the bot thinks, such as High. Press it to choose another of the levels its model or agent offers. The change applies from your next message, even while the bot is working, and leaves the reply it is on alone. A bot on Hermes, or on a model or agent with no levels to choose, shows none.
 
 ### Look at what Hermes already has
 

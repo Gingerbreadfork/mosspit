@@ -24,6 +24,7 @@
 	import { ruleInLine } from '$lib/schedules';
 	import { moodOf } from '$lib/types';
 	import { faces } from '$lib/ui.svelte';
+	import EffortMenu from './EffortMenu.svelte';
 	import ModelMenu from './ModelMenu.svelte';
 	import RequestDock from './RequestDock.svelte';
 	import Transcript from './Transcript.svelte';
@@ -422,7 +423,7 @@
 	// A press anywhere in the box that isn't on a control puts the cursor in the text.
 	function onboxmousedown(event: MouseEvent) {
 		const target = event.target as Element;
-		if (event.button !== 0 || target === composer || target.closest('button, input, select, a, [role="dialog"]')) return;
+		if (event.button !== 0 || target === composer || target.closest('button, input, select, a, [role="dialog"], [role="menu"]')) return;
 		event.preventDefault();
 		composer?.focus();
 	}
@@ -642,6 +643,9 @@
 					onchange={onpicked}
 				/>
 				<ModelMenu {bot} onedit={kind === 'bot' ? onedit : undefined} onchanged={() => composer?.focus()} />
+				{#if kind === 'bot'}
+					<EffortMenu {bot} onclosed={() => composer?.focus()} />
+				{/if}
 				<span class="hint">{hint}</span>
 				{#if canStop}
 					<button type="button" class="ctl stop" title="Ctrl+Shift+S" onclick={onstop}>Stop <kbd>Ctrl+Shift+S</kbd></button>
@@ -1021,6 +1025,19 @@
 		.stop kbd {
 			display: none;
 		}
+	}
+
+	/* Beside Stop and the thinking effort the chip drops its backend, and the line gives way before the model. */
+	.busy:has(:global(.effort)) :global(.on) {
+		display: none;
+	}
+
+	.busy:has(:global(.effort)) :global(.wrap) {
+		flex-shrink: 1;
+	}
+
+	.busy:has(:global(.effort)) .hint {
+		flex-shrink: 1000000;
 	}
 
 	/* Editing an earlier message heads the box it is edited in. */

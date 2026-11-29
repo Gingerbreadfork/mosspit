@@ -115,6 +115,7 @@ pub fn run() {
             commands::new_bot,
             commands::edit_bot,
             commands::move_bot,
+            commands::set_effort,
             commands::delete_bot,
             commands::new_conversation,
             commands::conversations,

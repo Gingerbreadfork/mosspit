@@ -177,6 +177,14 @@ export async function moveBot(
 	return invoke<BotView>('move_bot', { bot, backend, handle, model, options });
 }
 
+/**
+ * Sets a bot's thinking effort alone, empty for the default. Only a level its model, agent or
+ * server offers is taken. It applies from the next message.
+ */
+export async function setEffort(bot: BotId, effort: string): Promise<BotView> {
+	return invoke<BotView>('set_effort', { bot, effort });
+}
+
 /** A bot's identity and the exact text it sends to the model. */
 export async function identity(bot: BotId): Promise<IdentityView> {
 	return invoke<IdentityView>('identity', { bot });

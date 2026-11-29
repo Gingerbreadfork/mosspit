@@ -312,6 +312,7 @@ mod tests {
             steers: false,
             codex: None,
             agent: None,
+            effort: String::new(),
             handle: String::new(),
             unmovable: None,
         }

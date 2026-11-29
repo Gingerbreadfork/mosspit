@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "new_bot",
     "edit_bot",
     "move_bot",
+    "set_effort",
     "delete_bot",
     "new_conversation",
     "conversations",

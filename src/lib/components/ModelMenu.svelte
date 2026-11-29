@@ -3,9 +3,9 @@
 	import { app, loadAgentOptions, loadClaudeModels, loadCodexModels, loadModels, moveBot } from '$lib/app.svelte';
 	import { defaultLabel } from '$lib/agents';
 	import { asModels } from '$lib/claude';
-	import type { AgentOption, BotView, CommandError } from '$lib/core/index';
+	import type { AgentOption, BotView, CodexModel, CommandError } from '$lib/core/index';
 	import { chipLabel, chipParts, startingModel, withModel, withOwn, type ModelChoice } from '$lib/model-menu';
-	import { askNames, learnNames, modelName } from '$lib/model-names.svelte';
+	import { askNames, learnModels, learnNames, learnOptions, modelName } from '$lib/model-names.svelte';
 
 	interface Props {
 		bot: BotView;
@@ -74,15 +74,20 @@
 		try {
 			let list: ModelChoice[];
 			let found: AgentOption | null = null;
-			if (k === 'codex') list = (await loadCodexModels(wanted)).map((m) => ({ value: m.id, name: m.name }));
-			else if (k === 'claude_code') list = asModels(await loadClaudeModels(wanted)).map((m) => ({ value: m.id, name: m.name }));
+			let known: CodexModel[] | null = null;
+			if (k === 'codex') known = await loadCodexModels(wanted);
+			else if (k === 'claude_code') known = asModels(await loadClaudeModels(wanted));
+			if (known) list = known.map((m) => ({ value: m.id, name: m.name }));
 			else if (k === 'acp') {
-				found = (await loadAgentOptions(wanted)).find((o) => o.category === 'model') ?? null;
+				const offered = await loadAgentOptions(wanted);
+				learnOptions(wanted, offered);
+				found = offered.find((o) => o.category === 'model') ?? null;
 				list = found?.choices.map((c) => ({ value: c.value, name: c.name })) ?? [];
 			} else list = (await loadModels(wanted)).map((m) => ({ value: m, name: m }));
 			if (wanted !== backendId) return;
 			option = found;
-			learnNames(wanted, list);
+			if (known) learnModels(wanted, known);
+			else learnNames(wanted, list);
 			model = startingModel(k, list, bot, wanted);
 			choices = withOwn(list, model);
 		} catch (e) {

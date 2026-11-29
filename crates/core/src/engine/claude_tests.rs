@@ -686,3 +686,36 @@ async fn try_again_follows_claude_code_keeping_its_record() {
     let refused = rig.engine.redo(&session, None).await;
     assert!(matches!(refused, Err(EngineError::Invalid(message)) if message == CLAUDE_KEEPS));
 }
+
+#[tokio::test]
+async fn an_effort_set_while_claude_code_works_starts_it_again_for_the_next_turn() {
+    let mut rig = rig();
+    let backend = rig.backend(subscription()).await;
+    let bot = rig.bot(&backend);
+    let session = bot.conversation.clone();
+    rig.engine
+        .send(&session, "Say hello in five words.")
+        .await
+        .unwrap();
+    let mut replay = rig.process(FIRST).await;
+    assert_eq!(replay.peer.launch.effort, None);
+    replay.play(2..=11).await;
+
+    let refused = rig.engine.set_effort(&bot.id, "ultra").await;
+    assert!(matches!(
+        refused,
+        Err(EngineError::Invalid(message))
+            if message == "That thinking effort isn't one this model offers. Choose another."
+    ));
+    let view = rig.engine.set_effort(&bot.id, "high").await.unwrap();
+    assert_eq!(view.effort, "high");
+    assert!(!rig.launches.any(), "the running turn keeps its process");
+    replay.play(12..=23).await;
+    rig.wait_for(&session, RunState::Done).await;
+
+    rig.engine.send(&session, "And again.").await.unwrap();
+    assert!(replay.peer.closed().await, "the old process is stopped");
+    let next = rig.launches.next().await;
+    assert_eq!(next.launch.effort.as_deref(), Some("high"));
+    assert_eq!(next.launch.resume.as_deref(), Some(SESSION));
+}

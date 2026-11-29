@@ -438,6 +438,7 @@ function bot(id: string, name: string, title: string, state: RunState, sinceMs: 
 		steers: b.kind !== 'open_ai' && b.kind !== 'acp',
 		codex: b.kind === 'codex' ? { ...CODEX_PLACE } : b.kind === 'claude_code' ? { ...CLAUDE_PLACE } : null,
 		agent: b.kind === 'acp' ? { folder: '', options: {} } : null,
+		effort: b.kind === 'codex' ? CODEX_PLACE.effort : '',
 		handle: '',
 		unmovable: null
 	};
@@ -450,7 +451,7 @@ const bots: BotView[] = [
 	{ ...bot('sedge', 'Sedge', 'Compare queue libraries', 'thinking', 31_000, null), role: 'Researches libraries before we pick one', look: '~pine~twin~Sedge', strained: true },
 	{ ...bot('alder', 'Alder', 'Nightly triage', 'error', 12 * MINUTE, 'Backend returned 429: too many requests'), role: 'Triages new issues', look: '~birch~leaf~Alder' },
 	{ ...bot('clover', 'Clover', 'Books appointments', 'done', 48 * MINUTE, null, 'b2'), look: '~bluebell~sprout~Clover' },
-	{ ...bot('wren', 'Wren', 'Summarise the meeting notes', 'idle', 90 * MINUTE, null, 'b2'), model: 'qwen2.5-coder', role: 'Summarises meetings', look: '~sage~none~Wren' },
+	{ ...bot('wren', 'Wren', 'Summarise the meeting notes', 'idle', 90 * MINUTE, null, 'b2'), model: 'qwen2.5-coder', effort: 'high', role: 'Summarises meetings', look: '~sage~none~Wren' },
 	{ ...bot('rowan', 'Rowan', 'Tidy the garden site', 'waiting', 3 * MINUTE, 'wants to run a command in /work/garden-site.', 'b3'), role: 'Looks after the garden website', look: '~moss~sprout~Rowan' },
 	{
 		...bot('bramble', 'Bramble', 'Speed up the seed catalogue tests', 'waiting', MINUTE, 'wants to run a command in its folder.', 'b4'),
@@ -1989,6 +1990,9 @@ function moveDemoBot(b: BotView, to: Move) {
 		b.agent = null;
 	}
 	if (b.codex) places[b.id] = { ...b.codex };
+	// An effort is kept only on the same backend with the same model.
+	if (b.codex) b.effort = b.codex.effort;
+	else if (kind !== 'open_ai' || moved || remodelled) b.effort = '';
 	b.backend = target.id;
 	b.backend_label = target.label;
 	b.handle = handle;
@@ -3027,8 +3031,10 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 				steers: b.kind !== 'open_ai' && b.kind !== 'acp',
 				codex: b.kind === 'codex' || b.kind === 'claude_code' ? checkedPlace(args.codex as CodexSettings | null) : null,
 				agent: b.kind === 'acp' ? checkedAgent(args.agent as AgentSettings | null) : null,
+				effort: '',
 				handle: checkedHandle(b, (args.handle as string) ?? '')
 			};
+			view.effort = view.codex?.effort ?? '';
 			instructions[view.id] = text;
 			bots.push(view);
 			sessions[view.conversation] = base(view.id);
@@ -3073,6 +3079,44 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 				codex: { folder, access, effort: same && model === b.model ? (b.codex?.effort ?? '') : '' },
 				agent: { folder, options: (args.options as Record<string, string> | null) ?? (same ? { ...(b.agent?.options ?? {}) } : {}) }
 			});
+			emitBots();
+			return structuredClone(b);
+		}
+		case 'set_effort': {
+			const b = findBot(botId);
+			const target = backends.find((x) => x.id === b.backend);
+			const effort = ((args.effort as string) ?? '').trim();
+			const offers = (levels: readonly string[]) => {
+				if (effort && !levels.includes(effort)) fail('invalid', "That thinking effort isn't one this model offers. Choose another.");
+			};
+			switch (target?.kind) {
+				case 'open_ai':
+					offers(['low', 'medium', 'high', 'xhigh']);
+					break;
+				case 'codex':
+					offers(CODEX_MODELS.find((m) => m.id === b.model)?.efforts ?? []);
+					break;
+				case 'claude_code':
+					offers(CLAUDE_MODELS.find((m) => m.id === (b.model ?? 'default'))?.efforts ?? []);
+					break;
+				case 'acp': {
+					const option = (target.acp?.agent === 'opencode' ? AGENT_OPTIONS : []).find((o) => o.category === 'thought_level');
+					if (!option) fail('invalid', `${target.acp?.name ?? 'The agent'} has no thinking effort to choose.`);
+					if (effort && !option.choices.some((c) => c.value === effort)) {
+						fail('invalid', `That thinking effort isn't one ${target.acp?.name ?? 'the agent'} offers. Choose another.`);
+					}
+					const options = { ...(b.agent?.options ?? {}) };
+					if (effort) options[option.id] = effort;
+					else delete options[option.id];
+					b.agent = { folder: b.agent?.folder ?? '', options };
+					emitBots();
+					return structuredClone(b);
+				}
+				default:
+					fail('invalid', 'Hermes chooses its own thinking effort.');
+			}
+			b.effort = effort;
+			if (b.codex) b.codex = { ...b.codex, effort };
 			emitBots();
 			return structuredClone(b);
 		}

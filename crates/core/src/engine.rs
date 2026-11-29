@@ -809,6 +809,11 @@ impl Engine {
                 self.set_codex_settings(&mut bot, settings)?;
             }
         }
+        // An effort is kept only on the same backend with the same model.
+        let chat_moved = backend.kind == BackendKind::OpenAi && (moved || remodelled);
+        if chat_moved || !effort::keeps_effort(backend.kind) {
+            bot.effort.clear();
+        }
         if backend.kind == BackendKind::Acp {
             let kept = moved.then(|| AgentSettings {
                 folder: bot.folder.clone(),
@@ -1494,6 +1499,7 @@ impl Engine {
         let instructions = self.instructions_for(&record, &who, opening)?;
         let codex = self.codex_run(&record)?;
         let agent = self.agent_run(&record)?;
+        let reasoning_effort = self.chat_effort(&record)?;
 
         let mut changed = false;
         if let Some(redo) = &redo {
@@ -1598,7 +1604,7 @@ impl Engine {
             images,
             instructions,
             model: who.model,
-            reasoning_effort: None,
+            reasoning_effort,
             max_output_tokens: None,
             codex,
             agent,
@@ -4100,6 +4106,11 @@ fn bot_view(
             folder: bot.folder.clone(),
             options: bot.options.clone(),
         }),
+        effort: if effort::keeps_effort(live.kind) {
+            bot.effort.clone()
+        } else {
+            String::new()
+        },
         handle: bot.handle,
         unmovable: None,
     }
@@ -4649,6 +4660,7 @@ mod claude;
 #[cfg(test)]
 mod claude_tests;
 mod codex;
+mod effort;
 mod local;
 mod moving;
 pub use acp::{AcpSetup, AgentLaunch, AgentLauncherFor};
@@ -4671,3 +4683,6 @@ mod note_tests;
 
 #[cfg(test)]
 mod move_tests;
+
+#[cfg(test)]
+mod effort_tests;

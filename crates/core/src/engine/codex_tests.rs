@@ -862,3 +862,49 @@ async fn an_interview_on_codex_reads_only_and_refuses_what_it_is_asked() {
     );
     asked.abort();
 }
+
+/// Answers one `model/list` with a model that offers two efforts.
+async fn list_models(peer: &mut Peer) {
+    let list = peer.expect("model/list").await;
+    peer.reply(
+        &list,
+        json!({ "data": [{ "id": "gpt-6.2-sol", "displayName": "GPT-6.2 Sol", "isDefault": true,
+            "supportedReasoningEfforts": [{ "reasoningEffort": "low" }, { "reasoningEffort": "high" }],
+            "defaultReasoningEffort": "low" }] }),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn an_effort_set_alone_reaches_codex_with_the_next_turn_and_only_one_the_model_offers() {
+    let mut rig = rig();
+    let (backend, mut peer) = rig.backend().await;
+    let bot = rig.bot(&backend, CodexSettings::default());
+
+    let engine = rig.engine.clone();
+    let id = bot.id.clone();
+    let refused = tokio::spawn(async move { engine.set_effort(&id, "xhigh").await });
+    list_models(&mut peer).await;
+    assert!(matches!(
+        refused.await.unwrap(),
+        Err(EngineError::Invalid(message))
+            if message == "That thinking effort isn't one this model offers. Choose another."
+    ));
+
+    let engine = rig.engine.clone();
+    let id = bot.id.clone();
+    let set = tokio::spawn(async move { engine.set_effort(&id, "high").await });
+    list_models(&mut peer).await;
+    let view = set.await.unwrap().unwrap();
+    assert_eq!(view.effort, "high");
+    assert_eq!(
+        view.codex.unwrap().effort,
+        "high",
+        "the editor sees the same"
+    );
+
+    let session = bot.conversation.clone();
+    rig.engine.send(&session, "Tidy the notes.").await.unwrap();
+    let (_, turn) = begin(&mut peer, "thread-1", "turn-1").await;
+    assert_eq!(turn["params"]["effort"], "high");
+}

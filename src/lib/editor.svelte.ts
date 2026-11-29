@@ -3,6 +3,7 @@
 import { chosenModel, chosenOptions, sameOptions } from './agents';
 import {
 	app,
+	chooseEffort,
 	editBot,
 	getIdentity,
 	loadAgentOptions,
@@ -66,6 +67,8 @@ export class BotDraft {
 	effort = $state('');
 	/** What is saved of the bot's place on Codex or Claude Code, when editing. */
 	savedCodex = $state<CodexSettings | null>(null);
+	/** The thinking effort saved for a bot on an OpenAI-compatible server, when editing. */
+	savedEffort = $state('');
 	/** The options an agent backend offers its sessions. */
 	agentOptions = $state<AgentOption[]>([]);
 	loadingOptions = $state(false);
@@ -95,6 +98,10 @@ export class BotDraft {
 	/** Whether the bot works in a folder with one of the two choices of what it may do there. */
 	hasPlace = $derived(this.isCodex || this.isClaude);
 	isAgent = $derived(this.backend?.kind === 'acp');
+	/** Whether the bot is on an OpenAI-compatible server, where only its thinking effort is chosen here. */
+	isChat = $derived(this.backend?.kind === 'open_ai');
+	/** Whether a chat bot's effort differs from what is saved. */
+	chatChanged = $derived(this.isChat && this.mode === 'edit' && this.effort !== this.savedEffort);
 	/** The agent's own name, for a bot on an agent. */
 	agentName = $derived(this.backend?.acp?.name || 'The agent');
 	agentSettings = $derived<AgentSettings>({ folder: this.folder, options: chosenOptions(this.chosen) });
@@ -128,6 +135,7 @@ export class BotDraft {
 			(this.moving ||
 				this.handle !== this.savedHandle ||
 				this.codexChanged ||
+				this.chatChanged ||
 				this.agentChanged ||
 				identityChanged(
 					this.saved,
@@ -167,6 +175,7 @@ export class BotDraft {
 			this.effort = bot.codex.effort;
 			this.savedCodex = { ...bot.codex };
 		}
+		if (!bot.codex && !bot.agent) this.effort = this.savedEffort = bot.effort;
 		if (bot.agent) {
 			this.folder = bot.agent.folder;
 			this.chosen = { ...bot.agent.options };
@@ -202,6 +211,7 @@ export class BotDraft {
 			this.model = this.savedModel;
 			this.models = this.model ? [this.model] : [];
 			if (this.savedCodex) this.effort = this.savedCodex.effort;
+			else this.effort = this.savedEffort;
 			if (this.savedAgent) {
 				this.chosen = { ...this.savedAgent.options };
 				this.optionsFor = this.backendId;
@@ -220,6 +230,8 @@ export class BotDraft {
 			this.models = [];
 			this.model = '';
 			this.handle = '';
+			// A server starts on its own default.
+			if (this.isChat) this.effort = '';
 		}
 		this.loadingModels = false;
 		if (this.isAgent) {
@@ -281,6 +293,8 @@ export class BotDraft {
 	/** Keeps the thinking effort when the new model has it, and starts on its default otherwise. */
 	modelChanged() {
 		if (this.hasPlace) this.effort = this.effortFor();
+		// On a server the effort stays only with the model it was chosen for.
+		else if (this.isChat) this.effort = !this.moving && this.model === this.savedModel ? this.savedEffort : '';
 	}
 
 	private effortFor(): string {
@@ -349,8 +363,11 @@ export class BotDraft {
 		const identity = { role: this.role, instructions: this.instructions, look: this.face };
 		const codex = this.hasPlace ? { ...this.codexSettings } : null;
 		const agent = this.isAgent ? { folder: this.folder, options: { ...this.agentSettings.options } } : null;
-		if (this.mode === 'new') await newBot(this.backendId, this.handle, this.name, model, identity, codex, agent);
-		else if (this.bot) await editBot(this.bot, this.backendId, this.handle, this.name, model, identity, codex, agent);
+		let saved: BotView | null = null;
+		if (this.mode === 'new') saved = await newBot(this.backendId, this.handle, this.name, model, identity, codex, agent);
+		else if (this.bot) saved = await editBot(this.bot, this.backendId, this.handle, this.name, model, identity, codex, agent);
+		if (saved && this.isChat && saved.effort !== this.effort) await chooseEffort(saved.id, this.effort);
+		if (this.isChat) this.savedEffort = this.effort;
 		this.savedHandle = this.handle;
 		this.savedBackend = this.backendId;
 		this.savedModel = this.model;

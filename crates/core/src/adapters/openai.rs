@@ -148,7 +148,7 @@ impl OpenAiBackend {
             json!({ "include_usage": true }),
         );
         if let Some(effort) = request.reasoning_effort {
-            body.insert("reasoning_effort".to_owned(), json!(effort_name(effort)));
+            body.insert("reasoning_effort".to_owned(), json!(effort.word()));
         }
         if let Some(max) = request.max_output_tokens {
             body.insert("max_tokens".to_owned(), json!(max));
@@ -197,7 +197,8 @@ impl Backend for OpenAiBackend {
             self.api_key.as_ref(),
             self.idle_timeout * START_WAIT_FACTOR,
         )
-        .await?;
+        .await
+        .map_err(|error| effort_refusal(error, request.reasoning_effort))?;
 
         let id = turn_id();
         let cancel = CancellationToken::new();
@@ -434,12 +435,21 @@ pub(super) fn content_json(text: &str, images: &[ImagePart]) -> Value {
     Value::Array(text.into_iter().chain(images).collect())
 }
 
-fn effort_name(effort: ReasoningEffort) -> &'static str {
-    match effort {
-        ReasoningEffort::Low => "low",
-        ReasoningEffort::Medium => "medium",
-        ReasoningEffort::High => "high",
-        ReasoningEffort::Xhigh => "xhigh",
+/// What to do when the server refused a turn over its thinking effort.
+pub const REFUSED_EFFORT: &str = "The server refused the thinking effort this bot asks for. Set the bot's thinking effort back to Default, then try again.";
+
+/// Reads a refused request as a refusal of its thinking effort when it carried one and the
+/// server's reason names it. Any other error is left as it is.
+fn effort_refusal(error: BackendError, effort: Option<ReasoningEffort>) -> BackendError {
+    let BackendError::Status { code, message, .. } = &error else {
+        return error;
+    };
+    let said = message.to_ascii_lowercase();
+    let names_it = said.contains("reasoning") || said.contains("effort");
+    if effort.is_some() && matches!(code, 400 | 422) && names_it {
+        BackendError::InvalidRequest(crate::backend::with_said(REFUSED_EFFORT, message))
+    } else {
+        error
     }
 }
 
@@ -1230,6 +1240,46 @@ mod tests {
                 text_event("Done"),
                 ended(EndReason::Completed),
             ]
+        );
+    }
+
+    async fn refusal(effort: Option<ReasoningEffort>, body: &str) -> BackendError {
+        let server = FakeServer::start().await;
+        server.enqueue(Reply::json(400, body));
+        let mut request = TurnRequest::new("Hi");
+        request.reasoning_effort = effort;
+        match backend(&server, None).submit(request).await {
+            Ok(_) => panic!("the turn was accepted"),
+            Err(error) => error,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_effort_says_to_set_it_back_to_default() {
+        let said = r#"{"error":{"message":"Unsupported parameter: 'reasoning_effort' is not supported with this model."}}"#;
+        let error = refusal(Some(ReasoningEffort::High), said).await;
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "{REFUSED_EFFORT} It said: Unsupported parameter: 'reasoning_effort' is not supported with this model."
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn only_a_refusal_that_names_the_effort_is_read_as_one() {
+        let unrelated = r#"{"error":{"message":"The model is not loaded."}}"#;
+        let error = refusal(Some(ReasoningEffort::High), unrelated).await;
+        assert!(
+            matches!(error, BackendError::Status { code: 400, .. }),
+            "{error:?}"
+        );
+
+        let named = r#"{"error":{"message":"reasoning_effort is unknown"}}"#;
+        let error = refusal(None, named).await;
+        assert!(
+            matches!(error, BackendError::Status { code: 400, .. }),
+            "{error:?}"
         );
     }
 }

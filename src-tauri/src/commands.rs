@@ -209,6 +209,16 @@ pub fn move_bot(
     Ok(core.engine.move_bot(&bot, to)?)
 }
 
+/// Sets a bot's thinking effort alone, empty for the default. It applies from the next turn.
+#[tauri::command]
+pub async fn set_effort(
+    core: State<'_, Core>,
+    bot: BotId,
+    effort: String,
+) -> CommandResult<BotView> {
+    Ok(core.engine.set_effort(&bot, &effort).await?)
+}
+
 #[tauri::command]
 pub fn identity(core: State<'_, Core>, bot: BotId) -> CommandResult<IdentityView> {
     Ok(core.engine.identity(&bot)?)

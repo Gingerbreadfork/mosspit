@@ -435,3 +435,43 @@ async fn a_bot_on_google_antigravity_cannot_be_given_a_schedule() {
         Err(EngineError::Invalid(message)) if message == "Google Antigravity's terms allow it to run only for a person at the keyboard, so its bots can't be given a schedule."
     ));
 }
+
+#[tokio::test]
+async fn an_effort_set_alone_is_the_agents_own_option_set_before_the_next_prompt() {
+    let mut rig = rig();
+    let (backend, mut peer) = rig.opencode().await;
+    let settings = AgentSettings {
+        folder: rig.work.path().to_str().unwrap().to_owned(),
+        options: BTreeMap::new(),
+    };
+    let bot = rig.bot(&backend, settings);
+
+    let engine = rig.engine.clone();
+    let id = bot.id.clone();
+    let refused = tokio::spawn(async move { engine.set_effort(&id, "ultra").await });
+    peer.new_session("look-1").await;
+    assert!(matches!(
+        refused.await.unwrap(),
+        Err(EngineError::Invalid(message)) if message.ends_with("offers. Choose another.")
+    ));
+
+    let engine = rig.engine.clone();
+    let id = bot.id.clone();
+    let set = tokio::spawn(async move { engine.set_effort(&id, "high").await });
+    peer.new_session("look-2").await;
+    let view = set.await.unwrap().unwrap();
+    assert_eq!(
+        view.agent.unwrap().options,
+        BTreeMap::from([("effort".to_owned(), "high".to_owned())])
+    );
+    assert_eq!(view.effort, "", "an agent keeps it among its options");
+
+    rig.engine
+        .send(&bot.conversation, "Tidy the notes.")
+        .await
+        .unwrap();
+    peer.new_session("s1").await;
+    let set = peer.expect("session/set_config_option").await;
+    assert_eq!(set["params"]["configId"], "effort");
+    assert_eq!(set["params"]["value"], "high");
+}

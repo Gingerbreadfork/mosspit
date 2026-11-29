@@ -55,6 +55,9 @@ pub struct BotView {
     pub codex: Option<CodexSettings>,
     /// Where a bot on an agent works and the options it chose. None on other backends.
     pub agent: Option<AgentSettings>,
+    /// The thinking effort of a bot on ChatGPT, Claude Code or an OpenAI-compatible server,
+    /// empty for the default. An agent keeps its own among its options.
+    pub effort: String,
     /// The Hermes bot it runs on, empty for the server's default agent.
     pub handle: String,
     /// Why its backend and model can't change now, in one sentence. None when they can.

@@ -17,7 +17,13 @@ const LEFT_OUT: &str = "[Earlier messages were left out";
 
 impl Rig {
     /// Adds a backend of `kind` whose turns go to a scripted stub, with no bot on it.
-    fn stub_on(&self, kind: BackendKind, id: &str, label: &str, stub: Arc<Stub>) -> BackendId {
+    pub(super) fn stub_on(
+        &self,
+        kind: BackendKind,
+        id: &str,
+        label: &str,
+        stub: Arc<Stub>,
+    ) -> BackendId {
         self.stub_as(kind, id, label, "", stub)
     }
 
@@ -51,7 +57,7 @@ impl Rig {
     }
 
     /// Sends a message and feeds the stub a whole reply to it.
-    async fn talk(&self, session: &SessionId, feed: &Feed, message: &str, answer: &str) {
+    pub(super) async fn talk(&self, session: &SessionId, feed: &Feed, message: &str, answer: &str) {
         self.engine.send(session, message).await.unwrap();
         feed.send(at(0, text(answer))).unwrap();
         feed.send(at(1, done())).unwrap();
@@ -73,7 +79,7 @@ impl Rig {
         self.engine.inner.store.session(session).unwrap().unwrap()
     }
 
-    fn bot_record(&self, bot: &BotId) -> BotRecord {
+    pub(super) fn bot_record(&self, bot: &BotId) -> BotRecord {
         self.engine.inner.store.bot(bot).unwrap().unwrap()
     }
 }
@@ -107,7 +113,7 @@ fn moving(
     }
 }
 
-fn requests(stub: &Stub) -> Vec<TurnRequest> {
+pub(super) fn requests(stub: &Stub) -> Vec<TurnRequest> {
     lock(&stub.requests).clone()
 }
 

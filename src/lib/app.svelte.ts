@@ -851,6 +851,23 @@ export async function moveBot(
 	return bot;
 }
 
+/** Sets a bot's thinking effort. Throws a `CommandError` that says why it can't. */
+export async function chooseEffort(id: BotId, effort: string) {
+	const bot = await call(() => core.setEffort(id, effort));
+	setBots(app.bots.map((b) => (b.id === bot.id ? bot : b)));
+	return bot;
+}
+
+/** Sets a bot's thinking effort from the message box, where a refusal shows above it. */
+export async function setEffort(id: BotId, effort: string) {
+	app.lastError = '';
+	try {
+		await chooseEffort(id, effort);
+	} catch (error) {
+		app.lastError = toError(error).message;
+	}
+}
+
 export function loadCodexModels(backend: string): Promise<CodexModel[]> {
 	return call(() => core.codexModels(backend));
 }
