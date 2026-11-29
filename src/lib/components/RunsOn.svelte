@@ -57,7 +57,7 @@
 		{#if draft.modelError}
 			<p class="note wide" role="alert">{draft.modelError}</p>
 		{/if}
-	{:else if draft.backend}
+	{:else if draft.backend?.kind === 'hermes'}
 		<p class="note wide">Hermes chooses its own model.</p>
 	{/if}
 </section>

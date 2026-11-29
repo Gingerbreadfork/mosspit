@@ -311,6 +311,7 @@ mod tests {
             look: name.into(),
             steers: false,
             codex: None,
+            agent: None,
             handle: String::new(),
         }
     }
@@ -404,6 +405,7 @@ mod tests {
                     label: "Home".into(),
                     base_url: url,
                     key: Some(Secret::new("hk-test")),
+                    agent: String::new(),
                 })
                 .await
                 .unwrap();
@@ -418,6 +420,7 @@ mod tests {
                     instructions: String::new(),
                     look: String::new(),
                     codex: None,
+                    agent: None,
                 })
                 .unwrap();
             let schedule = engine

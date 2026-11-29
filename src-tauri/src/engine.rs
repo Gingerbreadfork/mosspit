@@ -4,8 +4,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use mosspit_core::adapters::codex::{Launcher, NoCodex, ProcessLauncher};
-use mosspit_core::engine::{CodexSetup, Engine, EngineConfig, Sink};
+use mosspit_core::adapters::acp::agent_launcher;
+use mosspit_core::adapters::codex::{Launcher, NO_CODEX, codex_launcher};
+use mosspit_core::adapters::local::transport::NoProgram;
+use mosspit_core::engine::{AcpSetup, AgentLaunch, CodexSetup, Engine, EngineConfig, Sink};
 use mosspit_core::keys::SystemKeys;
 use mosspit_core::schedule::system_zone;
 use mosspit_core::store::{ProfileLock, Store};
@@ -93,6 +95,10 @@ impl Core {
             keepalive_timeout: Duration::from_secs(35),
             interview_timeout: Duration::from_secs(120),
             codex,
+            acp: AcpSetup {
+                launcher: Arc::new(agent),
+                stop_grace: Duration::from_secs(5),
+            },
         })
         .map_err(|error| {
             StartError::Failed(format!("couldn't start the session engine: {error}"))
@@ -136,9 +142,19 @@ impl Sink for ChannelSink {
 /// never finds it, since it couldn't start it.
 fn launcher(given: &str) -> Arc<dyn Launcher> {
     if crate::flatpak::app_id().is_some() {
-        Arc::new(NoCodex)
+        Arc::new(NO_CODEX)
     } else {
-        Arc::new(ProcessLauncher::new(given))
+        Arc::new(codex_launcher(given))
+    }
+}
+
+/// Starts an agent: a named one where it usually is, or the command the person allowed. A
+/// sandboxed copy of Mosspit never finds one.
+fn agent(launch: AgentLaunch) -> Arc<dyn Launcher> {
+    if crate::flatpak::app_id().is_some() {
+        Arc::new(NoProgram(crate::flatpak::NO_AGENTS))
+    } else {
+        Arc::new(agent_launcher(launch))
     }
 }
 

@@ -3,6 +3,9 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type {
 	AbilitiesView,
+	AcpStatus,
+	AgentOption,
+	AgentSettings,
 	Answer,
 	AppInfo,
 	Attachment,
@@ -96,13 +99,15 @@ export async function testBackend(
 	return invoke<Probe>('test_backend', { kind, baseUrl, key });
 }
 
+/** For an agent backend, `baseUrl` is where the agent is or its whole command line, and `agent` its id or "other". */
 export async function addBackend(
 	kind: BackendKind,
 	label: string,
 	baseUrl: string,
-	key: string | null
+	key: string | null,
+	agent: string | null = null
 ): Promise<BackendView> {
-	return invoke<BackendView>('add_backend', { kind, label, baseUrl, key });
+	return invoke<BackendView>('add_backend', { kind, label, baseUrl, key, agent });
 }
 
 export async function removeBackend(backend: BackendId): Promise<void> {
@@ -133,9 +138,10 @@ export async function newBot(
 	model: string | null,
 	density: Density,
 	identity: Identity,
-	codex: CodexSettings | null = null
+	codex: CodexSettings | null = null,
+	agent: AgentSettings | null = null
 ): Promise<BotView> {
-	return invoke<BotView>('new_bot', { backend, handle, name, model, density, ...identity, codex });
+	return invoke<BotView>('new_bot', { backend, handle, name, model, density, ...identity, codex, agent });
 }
 
 /** Sets a bot's name, identity, model and Hermes bot. A Hermes bot ignores the model. */
@@ -145,9 +151,10 @@ export async function editBot(
 	name: string,
 	model: string | null,
 	identity: Identity,
-	codex: CodexSettings | null = null
+	codex: CodexSettings | null = null,
+	agent: AgentSettings | null = null
 ): Promise<BotView> {
-	return invoke<BotView>('edit_bot', { bot, handle, name, model, ...identity, codex });
+	return invoke<BotView>('edit_bot', { bot, handle, name, model, ...identity, codex, agent });
 }
 
 /** A bot's identity and the exact text it sends to the model. */
@@ -173,10 +180,17 @@ export async function trialOpen(backend: BackendId, model: string | null): Promi
 /** Saves the draft on the trial and sends a message with it. The reply arrives through `subscribe`. */
 export async function trialSend(
 	trial: SessionId,
-	draft: { name: string; role: string; instructions: string; model: string | null; codex?: CodexSettings | null },
+	draft: {
+		name: string;
+		role: string;
+		instructions: string;
+		model: string | null;
+		codex?: CodexSettings | null;
+		agent?: AgentSettings | null;
+	},
 	text: string
 ): Promise<void> {
-	return invoke<void>('trial_send', { trial, ...draft, codex: draft.codex ?? null, text });
+	return invoke<void>('trial_send', { trial, ...draft, codex: draft.codex ?? null, agent: draft.agent ?? null, text });
 }
 
 /** Stops the trial's turn and deletes the trial. Its spend still counts. */
@@ -551,6 +565,24 @@ export async function codexCheck(backend: BackendId): Promise<BackendView> {
 /** The models a ChatGPT backend's subscription offers, the default first. */
 export async function codexModels(backend: BackendId): Promise<CodexModel[]> {
 	return invoke<CodexModel[]>('codex_models', { backend });
+}
+
+/**
+ * What Mosspit finds of an agent. For a named one `path` is where it is, empty for the usual
+ * places. For another agent `agent` is "other" and `path` its whole command line.
+ */
+export async function acpStatus(agent: string, path: string, label: string): Promise<AcpStatus> {
+	return invoke<AcpStatus>('acp_status', { agent, path, label });
+}
+
+/** Asks a saved agent again whether it is there and signed in, and returns its row. */
+export async function acpCheck(backend: BackendId): Promise<BackendView> {
+	return invoke<BackendView>('acp_check', { backend });
+}
+
+/** The options a saved agent offers its sessions. Fails with the sign-in sentence when signed out. */
+export async function acpOptions(backend: BackendId): Promise<AgentOption[]> {
+	return invoke<AgentOption[]>('acp_options', { backend });
 }
 
 /** Opens the system's folder picker. Null when the person cancelled. */

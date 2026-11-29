@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { RequestView } from './core/index';
-import { answerForKey, choiceLabel, extraChoices, moveForKey, offersAlways, type KeyPress } from './request-keys';
+import {
+	answerForKey,
+	choiceLabel,
+	extraChoices,
+	moveForKey,
+	offersAlways,
+	offersDeny,
+	offersDenyAlways,
+	offersOnce,
+	type KeyPress
+} from './request-keys';
 
 const approval = (choices: string[]): RequestView => ({
 	id: 'r1',
@@ -35,6 +45,20 @@ describe('answerForKey', () => {
 		expect(answerForKey(press('Y', { shiftKey: true }), approval(['once', 'deny']))).toBeNull();
 	});
 
+	it('answers Y and N only when once and deny are offered', () => {
+		const onlyAlways = approval(['always', 'deny_always']);
+		expect(answerForKey(press('y'), onlyAlways)).toBeNull();
+		expect(answerForKey(press('n'), onlyAlways)).toBeNull();
+		expect(answerForKey(press('Y', { shiftKey: true }), onlyAlways)).toEqual({ type: 'allow_always' });
+		expect(answerForKey(press('n'), approval(['once']))).toBeNull();
+		expect(answerForKey(press('y'), approval(['deny']))).toBeNull();
+	});
+
+	it('keeps Y and N for an approval that lists no choices', () => {
+		expect(answerForKey(press('y'), approval([]))).toEqual({ type: 'allow_once' });
+		expect(answerForKey(press('n'), approval([]))).toEqual({ type: 'deny' });
+	});
+
 	it('never answers with Enter, Esc, a held key, a modifier or on a question', () => {
 		expect(answerForKey(press('Enter'), full)).toBeNull();
 		expect(answerForKey(press('Escape'), full)).toBeNull();
@@ -53,6 +77,19 @@ describe('choices', () => {
 		expect(extraChoices(question)).toEqual([]);
 		expect(choiceLabel('session')).toBe('Allow for this session');
 		expect(choiceLabel('later')).toBe('Later');
+	});
+
+	it('offers only what the request lists, and once and deny when it lists nothing', () => {
+		const agent = approval(['once', 'deny_always']);
+		expect(offersOnce(agent)).toBe(true);
+		expect(offersDeny(agent)).toBe(false);
+		expect(offersAlways(agent)).toBe(false);
+		expect(offersDenyAlways(agent)).toBe(true);
+		expect(extraChoices(agent)).toEqual([]);
+		expect(choiceLabel('deny_always')).toBe('Always deny');
+		expect(offersOnce(approval([]))).toBe(true);
+		expect(offersDeny(approval([]))).toBe(true);
+		expect(offersOnce(question)).toBe(false);
 	});
 });
 

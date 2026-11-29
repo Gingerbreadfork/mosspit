@@ -22,10 +22,13 @@ use tokio::sync::mpsc;
 
 pub use account::{CodexModel, CodexStatus, UsageWindow};
 pub use settings::{Access, CodexRun, CodexSettings, check_effort, check_folder};
-pub use transport::{Launcher, NoCodex, Pipes, ProcessLauncher, find_codex};
+pub use transport::{
+    ARGUMENTS, Launcher, NO_CODEX, Pipes, ProcessLauncher, codex_candidates, codex_launcher,
+    find_codex,
+};
 
 use self::account::{Limits, plan_word, read_account, read_models, version_of};
-use self::rpc::{CallError, Connection, Inbound, Listener, refusal};
+use self::rpc::{CallError, Connection, Inbound, Listener, protocol, refusal};
 pub use self::transport::NOT_FOUND;
 use self::turn::{Asked, Mapper, TurnState, Turns, rpc_key};
 use super::http::lock;
@@ -111,7 +114,7 @@ impl CodexBackend {
             account: self.account.clone(),
             on_change: self.on_change.clone(),
         });
-        let connection = Connection::start(pipes, self.call_timeout, watcher);
+        let connection = Connection::start(pipes, self.call_timeout, watcher, protocol());
         let info = json!({
             "clientInfo": {
                 "name": "mosspit",

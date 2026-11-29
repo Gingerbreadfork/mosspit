@@ -3,7 +3,7 @@
   <img alt="Mosspit, and six of its bots, each a small moss ball with a face: one waiting on you, one thinking, one running a tool, one stuck, one done and one resting." src="docs/readme/hero-light.svg">
 </picture>
 
-A desktop app for keeping several AI bots and talking to each of them, on your own Hermes Agent server, any server that speaks the OpenAI chat API, or your ChatGPT subscription.
+A desktop app for keeping several AI bots and talking to each of them, on your own Hermes Agent server, any server that speaks the OpenAI chat API, your ChatGPT subscription, or the command-line agent of another AI subscription, such as GitHub Copilot, Cursor or opencode.
 
 Each bot is a small moss ball, and its face shows what it is doing. A bot waiting on you wears a ring. One that is thinking bobs under a few bubbles, one running a tool gets on with it, one that is stuck frowns, one that is done smiles, and one at rest sleeps. A glance at the list tells you which bot needs you.
 
@@ -34,7 +34,7 @@ Mosspit can send a bot a message on a schedule: every day, on weekdays, every fe
 
 ### You can talk to it while it works
 
-Send a message while a bot is working. A bot on Hermes or on your ChatGPT subscription reads it after its current step. A bot on an OpenAI-compatible server gets it once its reply is done.
+Send a message while a bot is working. A bot on Hermes or on your ChatGPT subscription reads it after its current step. A bot on an OpenAI-compatible server or a command-line agent gets it once its reply is done.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/talk-dark.svg">
@@ -102,11 +102,19 @@ Then start Hermes again. In Mosspit the address is that machine and the API serv
 
 A bot on your ChatGPT subscription runs commands and changes files on this computer, inside Codex's own sandbox. It works in a folder: its own empty one, which Mosspit makes, or one you choose. In that folder it may either read, asking before it runs or changes anything, or read and change files, asking before anything beyond that. Every request shows the exact command and the folder it would run in, and you allow it once, allow it for the rest of that conversation's session, or deny it.
 
+**Another subscription, through its own command-line agent.** GitHub Copilot, Cursor, Grok, Mistral Vibe, Google Antigravity, opencode, Qwen Code and Kiro each have a command-line agent that you sign in to with your own account, and Mosspit can run it for you. Install the agent and sign in to it in a terminal first, as its maker describes. Then choose it by name as the kind. Mosspit looks for it where it is usually installed, and if you keep it somewhere else, say where. The form shows the agent's name and version once it finds it, or the command to run in a terminal if the agent says it isn't signed in. Mosspit never signs in for you and never sees your password or tokens: the agent keeps its own sign-in. One backend for each of these is all Mosspit needs.
+
+For an agent Mosspit doesn't know by name, choose **Another agent**, give it a name, and write the command that starts it as an Agent Client Protocol server, such as `/usr/local/bin/some-agent acp`. The command is never given to a shell.
+
+Before Mosspit first runs a program you typed, whether here, for another agent, or under **Where Codex is**, it asks in a window of its own that shows the exact program and each argument. Only **Allow** lets the backend be saved.
+
+A bot on one of these agents runs commands and changes files on this computer, in its own empty folder or one you choose. The agent decides for itself when to ask first, from its own settings, and Mosspit shows you every request it makes, with the exact command or files and the buttons the agent offers. Google's terms allow its agent to run only for a person at the keyboard, so a bot on Google Antigravity can't be given a schedule. A sandboxed Flatpak copy of Mosspit can't start these agents, so it doesn't offer them.
+
 An address that starts with `http://` and is not on your own computer is marked "not encrypted", because anyone on that network can read the key.
 
 ### Make a bot and say hello
 
-Press **New** or Ctrl+N. Give the bot a name and a role, choose its backend, and choose a model or, on Hermes, which of the server's bots it runs as. On your ChatGPT subscription you also choose its thinking effort, its folder and what it may do there. Instructions are optional: write your own, start from an example, or press **Draft with an interview**. **Try it** on the right is a scratch conversation that uses what you have written, and nothing in it is saved.
+Press **New** or Ctrl+N. Give the bot a name and a role, choose its backend, and choose a model or, on Hermes, which of the server's bots it runs as. On your ChatGPT subscription you also choose its thinking effort, its folder and what it may do there. On a command-line agent you choose its folder and whichever options the agent offers, such as its model, thinking effort and mode. Instructions are optional: write your own, start from an example, or press **Draft with an interview**. **Try it** on the right is a scratch conversation that uses what you have written, and nothing in it is saved.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/bot-editor-dark.webp">
@@ -137,8 +145,9 @@ In **Schedules**, press **New**, choose a bot and write the message it should be
 
 - Conversations, attachments, bots, schedules and settings are kept in a SQLite database at `~/.local/share/app.mosspit.client/mosspit.db`.
 - API keys are kept in your desktop's key store, never in the database. Every call to a backend is made from the app's Rust core, so keys never reach the window that draws the interface.
-- A Hermes server keeps its own copy of every conversation held on it, and so does Codex for a bot on your ChatGPT subscription. An OpenAI-compatible server is sent the whole conversation each turn and Mosspit keeps it.
+- A Hermes server keeps its own copy of every conversation held on it. So does Codex for a bot on your ChatGPT subscription, and a command-line agent for each bot that runs on it. An OpenAI-compatible server is sent the whole conversation each turn and Mosspit keeps it.
 - Codex keeps your ChatGPT sign-in itself. Mosspit only asks it whether you are signed in, which plan you have and how much of your usage limits is used, and keeps none of that.
+- A command-line agent keeps its own sign-in. Mosspit only starts it, with no arguments but the ones it needs or the ones you allowed, and reads none of its settings, sign-in files or tokens.
 - Mosspit talks only to the backends you connect, and to GitHub to check for updates. There is no telemetry. A ChatGPT backend is Codex on this computer, which talks to OpenAI itself.
 - Each message a bot is sent carries its name, role and instructions, and a note from its backend saying it is running in Mosspit, what Mosspit shows and today's date. To read, change or switch off that note, open **Backends** and press **What bots are told**.
 - The log at `~/.local/share/app.mosspit.client/logs/mosspit.log` records only ids, counts, status codes and fixed words, never what you, a bot or a server wrote.
@@ -153,6 +162,8 @@ In **Schedules**, press **New**, choose a bot and write the message it should be
 - A reply cannot show pictures. An image in a reply appears as a link, and HTML and maths notation appear as plain text.
 - Mosspit cannot fetch files from the machine Hermes runs on. A bot has to give a path or put the contents in its reply.
 - Schedules run only while Mosspit is running. A missed run can start when Mosspit next opens, or be skipped.
+- A bot on a command-line agent can't be sent a message while it works: the message waits until its reply is done. When an agent can't pick up an earlier conversation after Mosspit restarts, it starts a fresh session and the conversation says so. Its cost is the price the agent reports, if it reports one.
+- Claude's own command-line agent isn't offered yet.
 - Hermes's own cron jobs and their results are not shown, and the MCP servers set up on Hermes are not listed.
 
 ## Keys

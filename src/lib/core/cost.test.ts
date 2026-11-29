@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capabilitySentences } from './capabilities';
+import { capabilitySentences, kindName } from './capabilities';
 import {
 	costWords,
 	needsPrice,
@@ -138,5 +138,32 @@ describe('capabilitySentences for a ChatGPT backend', () => {
 		);
 		expect(sentences[0]).toBe("Commands run on this computer, inside Codex's own sandbox.");
 		expect(sentences[5]).toBe('It reports token counts, which your ChatGPT plan covers.');
+	});
+});
+
+describe('capabilitySentences for an agent backend', () => {
+	it('says the agent decides when to ask, and what it reports', () => {
+		const sentences = capabilitySentences(
+			{
+				tools: 'on_this_computer',
+				approvals: 'while_attached',
+				stop: 'endpoint',
+				replay: 'none',
+				sessions: 'server',
+				usage: 'tokens'
+			},
+			'acp',
+			'opencode'
+		);
+		expect(sentences[0]).toBe('Commands run on this computer.');
+		expect(sentences[1]).toBe(
+			'opencode decides for itself when to ask first, from its own settings, and Mosspit shows you every request it makes.'
+		);
+		expect(sentences[5]).toBe('It reports token counts, and a price when opencode reports one.');
+	});
+
+	it('goes by the agent’s name', () => {
+		expect(kindName({ kind: 'acp', acp: null })).toBe('Command-line agent');
+		expect(kindName({ kind: 'codex', acp: null })).toBe('ChatGPT subscription');
 	});
 });

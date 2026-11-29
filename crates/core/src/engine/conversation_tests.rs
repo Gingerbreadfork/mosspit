@@ -29,6 +29,7 @@ impl Rig {
                 label: "Fake".into(),
                 base_url,
                 key: Some(Secret::new(KEY)),
+                agent: String::new(),
             })
             .await
             .unwrap();
@@ -44,6 +45,7 @@ impl Rig {
                 instructions: "Be brief.".into(),
                 look: String::new(),
                 codex: None,
+                agent: None,
             })
             .unwrap()
     }
@@ -507,6 +509,7 @@ async fn a_new_role_is_noted_in_the_current_conversation_only() {
                 instructions: "Be brief.".into(),
                 look: String::new(),
                 codex: None,
+                agent: None,
             },
         )
         .unwrap();

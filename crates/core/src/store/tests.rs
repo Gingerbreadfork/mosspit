@@ -26,6 +26,8 @@ fn backend(id: &str, label: &str) -> BackendRecord {
         }),
         note_on: true,
         note: None,
+        agent: String::new(),
+        command: None,
     }
 }
 
@@ -963,7 +965,7 @@ fn a_newer_database_is_refused_and_left_untouched() {
         result,
         Err(StoreError::TooNew {
             found: 99,
-            known: 11
+            known: 12
         })
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -1096,6 +1098,7 @@ fn a_version_4_database_turns_every_bot_into_a_bot_with_its_thread_as_its_conver
             folder: String::new(),
             access: "read".into(),
             effort: String::new(),
+            options: std::collections::BTreeMap::new(),
         })
     );
     for (id, title, state, events) in [
@@ -1225,6 +1228,7 @@ fn bot(id: &str) -> BotRecord {
         folder: String::new(),
         access: "read".into(),
         effort: String::new(),
+        options: std::collections::BTreeMap::new(),
     }
 }
 
@@ -2114,4 +2118,41 @@ fn only_one_holder_takes_a_data_folder_s_lock_until_it_lets_go() {
     assert!(ProfileLock::take(&path).unwrap().is_none());
     drop(held);
     assert!(ProfileLock::take(&path).unwrap().is_some());
+}
+
+#[test]
+fn a_version_11_database_keeps_codexs_given_path_as_allowed_and_leaves_a_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    version_4_database(&path);
+    {
+        let conn = Connection::open(&path).unwrap();
+        for sql in [
+            SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute(
+            "INSERT INTO backends (id, kind, label, base_url) VALUES
+                ('cx', 'codex', 'ChatGPT', '/opt/codex/bin/codex'),
+                ('cy', 'codex', 'Usual', '')",
+            [],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 11).unwrap();
+    }
+
+    let store = Store::open(&path).unwrap();
+    let backends = store.backends().unwrap();
+    let given = backends.iter().find(|b| b.id.as_str() == "cx").unwrap();
+    let command = given.command.as_ref().unwrap();
+    assert_eq!(command.program(), Path::new("/opt/codex/bin/codex"));
+    assert_eq!(command.args(), ["app-server"]);
+    let usual = backends.iter().find(|b| b.id.as_str() == "cy").unwrap();
+    assert_eq!(usual.command, None);
+    assert!(backends.iter().all(|b| b.agent.is_empty()));
+    let bot = store.bot(&BotId::new("s1")).unwrap().unwrap();
+    assert!(bot.options.is_empty());
+    drop(store);
+    assert!(dir.path().join("mosspit.db.before-v11").exists());
 }

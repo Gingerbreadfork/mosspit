@@ -14,29 +14,47 @@ export interface KeyPress {
 	repeat: boolean;
 }
 
+/** Whether an approval offers a choice. An approval that lists none offers Allow once and Deny. */
+function offers(request: RequestView, choice: 'once' | 'deny'): boolean {
+	return request.kind === 'approval' && (request.choices.length === 0 || request.choices.includes(choice));
+}
+
+export function offersOnce(request: RequestView): boolean {
+	return offers(request, 'once');
+}
+
+export function offersDeny(request: RequestView): boolean {
+	return offers(request, 'deny');
+}
+
 export function offersAlways(request: RequestView): boolean {
 	return request.kind === 'approval' && request.choices.includes('always');
 }
 
-/** Approval choices beyond once, always and deny, such as "session". */
+export function offersDenyAlways(request: RequestView): boolean {
+	return request.kind === 'approval' && request.choices.includes('deny_always');
+}
+
+/** Approval choices beyond once, always, deny and always deny, such as "session". */
 export function extraChoices(request: RequestView): string[] {
 	if (request.kind !== 'approval') return [];
-	return request.choices.filter((c) => c !== 'once' && c !== 'always' && c !== 'deny');
+	return request.choices.filter((c) => c !== 'once' && c !== 'always' && c !== 'deny' && c !== 'deny_always');
 }
 
 export function choiceLabel(choice: string): string {
 	if (choice === 'session') return 'Allow for this session';
+	if (choice === 'deny_always') return 'Always deny';
 	return choice.charAt(0).toUpperCase() + choice.slice(1);
 }
 
-/** Y allows once, Shift+Y always allows when offered, N denies. Never Enter or Esc. */
+/** Y allows once and N denies, each when offered, and Shift+Y always allows when offered. Never Enter or Esc. */
 export function answerForKey(press: KeyPress, request: RequestView): Answer | null {
 	if (request.kind !== 'approval' || press.repeat) return null;
 	if (press.ctrlKey || press.altKey || press.metaKey) return null;
 	const key = press.key.toLowerCase();
-	if (key === 'y' && !press.shiftKey) return { type: 'allow_once' };
+	if (key === 'y' && !press.shiftKey) return offersOnce(request) ? { type: 'allow_once' } : null;
 	if (key === 'y' && offersAlways(request)) return { type: 'allow_always' };
-	if (key === 'n' && !press.shiftKey) return { type: 'deny' };
+	if (key === 'n' && !press.shiftKey) return offersDeny(request) ? { type: 'deny' } : null;
 	return null;
 }
 

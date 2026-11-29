@@ -80,6 +80,9 @@ const COMMANDS: &[&str] = &[
     "codex_cancel_sign_in",
     "codex_check",
     "codex_models",
+    "acp_status",
+    "acp_check",
+    "acp_options",
     "choose_folder",
 ];
 

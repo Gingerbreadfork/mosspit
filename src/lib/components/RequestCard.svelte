@@ -1,7 +1,18 @@
 <script lang="ts">
 	import type { Answer, RequestView } from '$lib/core/index';
 	import Critter from '$lib/critter/Critter.svelte';
-	import { choiceLabel, COMMAND_ROWS, commandLines, extraChoices, isTextField, offersAlways, scrollNote } from '$lib/request-keys';
+	import {
+		choiceLabel,
+		COMMAND_ROWS,
+		commandLines,
+		extraChoices,
+		isTextField,
+		offersAlways,
+		offersDeny,
+		offersDenyAlways,
+		offersOnce,
+		scrollNote
+	} from '$lib/request-keys';
 	import { faces } from '$lib/ui.svelte';
 
 	interface Props {
@@ -46,7 +57,10 @@
 		measure();
 		return () => observer.disconnect();
 	});
+	const once = $derived(offersOnce(request));
 	const always = $derived(offersAlways(request));
+	const deny = $derived(offersDeny(request));
+	const denyAlways = $derived(offersDenyAlways(request));
 	const extra = $derived(extraChoices(request));
 
 	$effect(() => {
@@ -98,9 +112,11 @@
 	{:else}
 		<div class="choices">
 			{#if approval}
-				<button type="button" class="primary" onclick={() => onanswer({ type: 'allow_once' })}>
-					Allow once {#if current}<kbd>Y</kbd>{/if}
-				</button>
+				{#if once}
+					<button type="button" class="primary" onclick={() => onanswer({ type: 'allow_once' })}>
+						Allow once {#if current}<kbd>Y</kbd>{/if}
+					</button>
+				{/if}
 				{#if always}
 					<button type="button" onclick={() => onanswer({ type: 'allow_always' })}>
 						Always allow {#if current}<kbd>Shift+Y</kbd>{/if}
@@ -109,9 +125,14 @@
 				{#each extra as choice (choice)}
 					<button type="button" onclick={() => onanswer({ type: 'text', value: choice })}>{choiceLabel(choice)}</button>
 				{/each}
-				<button type="button" onclick={() => onanswer({ type: 'deny' })}>
-					Deny {#if current}<kbd>N</kbd>{/if}
-				</button>
+				{#if deny}
+					<button type="button" onclick={() => onanswer({ type: 'deny' })}>
+						Deny {#if current}<kbd>N</kbd>{/if}
+					</button>
+				{/if}
+				{#if denyAlways}
+					<button type="button" onclick={() => onanswer({ type: 'text', value: 'deny_always' })}>{choiceLabel('deny_always')}</button>
+				{/if}
 			{:else}
 				{#each request.choices as choice (choice)}
 					<button type="button" onclick={() => onanswer({ type: 'text', value: choice })}>{choice}</button>

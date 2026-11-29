@@ -7,6 +7,9 @@ import * as core from './core/api';
 import { nextMidnight, startOfDay } from './core/cost';
 import { isTimed, setTwelveHour } from './core/fact';
 import type {
+	AcpStatus,
+	AgentOption,
+	AgentSettings,
 	Answer,
 	Attachment,
 	AttachmentId,
@@ -775,8 +778,14 @@ export function testBackend(kind: BackendKind, address: string, key: string | nu
 	return call(() => core.testBackend(kind, address, key));
 }
 
-export async function addBackend(kind: BackendKind, label: string, address: string, key: string | null) {
-	const view = await call(() => core.addBackend(kind, label, address, key));
+export async function addBackend(
+	kind: BackendKind,
+	label: string,
+	address: string,
+	key: string | null,
+	agent: string | null = null
+) {
+	const view = await call(() => core.addBackend(kind, label, address, key, agent));
 	if (!app.backends.some((b) => b.id === view.id)) app.backends.push(view);
 	return view;
 }
@@ -802,9 +811,10 @@ export async function newBot(
 	name: string,
 	model: string | null,
 	identity: core.Identity,
-	codex: CodexSettings | null = null
+	codex: CodexSettings | null = null,
+	agent: AgentSettings | null = null
 ) {
-	const bot = await call(() => core.newBot(backend, handle, name, model, 'desk', identity, codex));
+	const bot = await call(() => core.newBot(backend, handle, name, model, 'desk', identity, codex, agent));
 	if (!app.bots.some((b) => b.id === bot.id)) setBots([...app.bots, bot]);
 	await select(bot.id);
 	return bot;
@@ -816,9 +826,10 @@ export async function editBot(
 	name: string,
 	model: string | null,
 	identity: core.Identity,
-	codex: CodexSettings | null = null
+	codex: CodexSettings | null = null,
+	agent: AgentSettings | null = null
 ) {
-	const bot = await call(() => core.editBot(id, handle, name, model, identity, codex));
+	const bot = await call(() => core.editBot(id, handle, name, model, identity, codex, agent));
 	setBots(app.bots.map((b) => (b.id === bot.id ? bot : b)));
 	app.edits += 1;
 	return bot;
@@ -845,6 +856,21 @@ export async function codexCheck(id: string) {
 	const view = await call(() => core.codexCheck(id));
 	app.backends = app.backends.map((b) => (b.id === view.id ? view : b));
 	return view;
+}
+
+export function acpStatus(agent: string, path: string, label: string): Promise<AcpStatus> {
+	return call(() => core.acpStatus(agent, path, label));
+}
+
+/** Asks a saved agent again whether it is there and signed in. */
+export async function acpCheck(id: string) {
+	const view = await call(() => core.acpCheck(id));
+	app.backends = app.backends.map((b) => (b.id === view.id ? view : b));
+	return view;
+}
+
+export function loadAgentOptions(backend: string): Promise<AgentOption[]> {
+	return call(() => core.acpOptions(backend));
 }
 
 export function chooseFolder(): Promise<string | null> {

@@ -177,6 +177,8 @@ async fn run() -> Result<(), String> {
             capabilities: Some(backend.capabilities().clone()),
             note_on: true,
             note: None,
+            agent: String::new(),
+            command: None,
         })
         .map_err(|e| e.to_string())?;
     store

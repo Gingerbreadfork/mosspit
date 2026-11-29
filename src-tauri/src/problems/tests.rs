@@ -25,6 +25,7 @@ fn the_details_are_the_facts_counts_switches_and_the_end_of_the_log() {
         hermes: 1,
         openai: 2,
         codex: 1,
+        acp: 2,
         bots: 3,
         schedules: 4,
     };
@@ -54,7 +55,7 @@ desktop: gnome
 display: wayland
 webkit: 2.48.1
 schema: 10
-backends: 1 hermes, 2 openai, 1 codex
+backends: 1 hermes, 2 openai, 1 codex, 2 agents
 bots: 3
 schedules: 4
 notifications: waiting on you on, finished off, stuck on

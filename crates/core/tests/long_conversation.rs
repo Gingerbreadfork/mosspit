@@ -162,6 +162,7 @@ fn engine(store: Store) -> Engine {
         keepalive_timeout: Duration::from_secs(5),
         interview_timeout: Duration::from_secs(5),
         codex: mosspit_core::engine::CodexSetup::off(),
+        acp: mosspit_core::engine::AcpSetup::off(),
     })
     .unwrap()
 }
@@ -199,6 +200,8 @@ async fn measures_a_long_conversation() {
                 capabilities: None,
                 note_on: true,
                 note: None,
+                agent: String::new(),
+                command: None,
             })
             .unwrap();
         store.save_session(&session()).unwrap();

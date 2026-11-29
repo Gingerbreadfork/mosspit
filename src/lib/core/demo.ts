@@ -7,6 +7,11 @@ import { version } from '../../../package.json';
 import { DEFAULT_NOTES } from './bindings/DefaultNotes';
 import type {
 	AbilitiesView,
+	AcpStatus,
+	AgentBackendView,
+	AgentOption,
+	AgentSettings,
+	AgentView,
 	Answer,
 	Attachment,
 	ConversationView,
@@ -125,6 +130,132 @@ const CODEX: Capabilities = {
 	usage: 'tokens'
 };
 
+const ACP: Capabilities = { ...CODEX };
+
+// Command-line agents. The demo finds opencode signed in, Cursor signed out and nothing else,
+// unless "Where it is" names the program.
+
+const AGENTS: (AgentView & { sign_in: string })[] = [
+	{ id: 'copilot', name: 'GitHub Copilot', command: 'copilot --acp --stdio', schedules: true, sign_in: 'copilot login' },
+	{ id: 'cursor', name: 'Cursor', command: 'agent acp', schedules: true, sign_in: 'agent login' },
+	{ id: 'grok', name: 'Grok', command: 'grok agent stdio', schedules: true, sign_in: 'grok login' },
+	{ id: 'mistral', name: 'Mistral Vibe', command: 'vibe-acp', schedules: true, sign_in: 'vibe --setup' },
+	{ id: 'antigravity', name: 'Google Antigravity', command: 'agy acp', schedules: false, sign_in: 'agy' },
+	{ id: 'opencode', name: 'opencode', command: 'opencode acp', schedules: true, sign_in: 'opencode auth login' },
+	{ id: 'qwen', name: 'Qwen Code', command: 'qwen --acp', schedules: true, sign_in: 'qwen' },
+	{ id: 'kiro', name: 'Kiro', command: 'kiro-cli acp', schedules: true, sign_in: 'kiro-cli login' }
+];
+
+/** What each found agent calls itself. */
+const AGENT_INFO: Record<string, { name: string; version: string; signed_in: boolean }> = {
+	opencode: { name: 'OpenCode', version: '2.3.2', signed_in: true },
+	cursor: { name: 'Cursor Agent', version: '2026.11.20', signed_in: false }
+};
+
+function signInSentence(name: string, id: string): string {
+	const known = AGENTS.find((a) => a.id === id);
+	if (!known) return `${name} isn't signed in. Sign in to it in a terminal, then try again.`;
+	const program = known.command.split(' ')[0];
+	return known.sign_in === program
+		? `${name} isn't signed in. Run \`${known.sign_in}\` in a terminal and sign in there, then try again.`
+		: `${name} isn't signed in. Run \`${known.sign_in}\` in a terminal, then try again.`;
+}
+
+/** Splits a command line into a program and arguments, never through a shell. */
+function splitCommand(line: string): { program: string; args: string[] } {
+	const words = line.trim().split(/\s+/).filter(Boolean);
+	if (words.length === 0) fail('invalid', 'Enter the command that starts the agent.');
+	if (!words[0].startsWith('/')) fail('invalid', 'Give the program’s full path, such as /usr/local/bin/some-agent.');
+	return { program: words[0], args: words.slice(1) };
+}
+
+function acpStatus(agent: string, path: string, label: string): AcpStatus {
+	if (agent === 'other') {
+		const { program } = splitCommand(path);
+		const found = !program.includes('missing');
+		return {
+			found,
+			name: found ? label.trim() || 'some-agent' : null,
+			version: found ? '0.4.1' : null,
+			signed_in: found ? true : null,
+			sign_in: signInSentence(label.trim() || 'The agent', 'other')
+		};
+	}
+	const known = AGENTS.find((a) => a.id === agent);
+	if (!known) fail('invalid', 'Mosspit doesn’t know that agent.');
+	const typed = path.trim();
+	const info = AGENT_INFO[agent] ?? (typed.endsWith(known.command.split(' ')[0]) ? { name: known.name, version: '1.0.0', signed_in: true } : undefined);
+	return {
+		found: info !== undefined,
+		name: info?.name ?? null,
+		version: info?.version ?? null,
+		signed_in: info ? info.signed_in : null,
+		sign_in: signInSentence(known.name, agent)
+	};
+}
+
+function agentView(agent: string, label: string, path: string): AgentBackendView {
+	const known = AGENTS.find((a) => a.id === agent);
+	return {
+		agent,
+		name: known?.name ?? label,
+		schedules: known?.schedules ?? true,
+		command: agent === 'other' ? splitCommand(path) : null,
+		status: acpStatus(agent, path, label)
+	};
+}
+
+/** The options opencode offered in a recorded session. */
+const AGENT_OPTIONS: AgentOption[] = [
+	{
+		id: 'model',
+		name: 'Model',
+		category: 'model',
+		current: 'opencode/seaglass-alpha-free',
+		choices: [
+			{ value: 'opencode/beam-free', name: 'opencode/Beam Free' },
+			{ value: 'opencode/big-pickle', name: 'opencode/Big Pickle' },
+			{ value: 'opencode/seaglass-alpha-free', name: 'opencode/Seaglass Alpha Free' },
+			{ value: 'opencode/tidepool-alpha-free', name: 'opencode/Tidepool Alpha Free' },
+			{ value: 'opencode-go/deepseek-v4-pro', name: 'opencode-go/DeepSeek V4 Pro' },
+			{ value: 'opencode-go/glm-5.3', name: 'opencode-go/GLM-5.3' }
+		]
+	},
+	{
+		id: 'effort',
+		name: 'Effort',
+		category: 'thought_level',
+		current: 'default',
+		choices: [
+			{ value: 'minimal', name: 'Minimal' },
+			{ value: 'low', name: 'Low' },
+			{ value: 'medium', name: 'Medium' },
+			{ value: 'high', name: 'High' },
+			{ value: 'xhigh', name: 'Xhigh' },
+			{ value: 'max', name: 'Max' },
+			{ value: 'default', name: 'Default' }
+		]
+	},
+	{
+		id: 'mode',
+		name: 'Session Mode',
+		category: 'mode',
+		current: 'build',
+		choices: [
+			{ value: 'build', name: 'Build' },
+			{ value: 'plan', name: 'Plan' }
+		]
+	}
+];
+
+/** A bot's settings on an agent as the core checks them: a whole folder path and known options. */
+function checkedAgent(settings: AgentSettings | null): AgentSettings {
+	const chosen = settings ?? { folder: '', options: {} };
+	const folder = chosen.folder.trim();
+	if (folder && !folder.startsWith('/')) fail('invalid', "Choose the bot's folder with the folder picker.");
+	return { folder, options: { ...chosen.options } };
+}
+
 // A ChatGPT backend through Codex. `?codex=missing` or `?codex=signedout` in the address starts
 // the demo without one, finding no Codex or one that isn't signed in, so the form can be tried.
 
@@ -172,13 +303,27 @@ const fresh = (prefix: string) => `${prefix}${++nextId}`;
 let channel: Channel<ViewUpdate> | undefined;
 const now = () => Date.now();
 
+const NOTES: Record<BackendKind, string> = DEFAULT_NOTES;
+
 /** A backend's note fields as the core starts them: on, following the default for its kind. */
-const noteFor = (kind: BackendKind) => ({ note_on: true, note: DEFAULT_NOTES[kind], note_default: DEFAULT_NOTES[kind] });
+const noteFor = (kind: BackendKind) => ({ note_on: true, note: NOTES[kind], note_default: NOTES[kind] });
 
 const backends: BackendView[] = [
-	{ id: 'b1', kind: 'hermes', label: 'Hermes Agent on devbox', base_url: 'http://192.168.1.20:8642', has_key: true, capabilities: HERMES, ...noteFor('hermes'), codex: null },
-	{ id: 'b2', kind: 'open_ai', label: 'Ollama', base_url: 'http://localhost:11434/v1', has_key: false, capabilities: OPENAI, ...noteFor('open_ai'), codex: null },
-	{ id: 'b3', kind: 'codex', label: 'ChatGPT', base_url: '', has_key: false, capabilities: CODEX, ...noteFor('codex'), codex: codexStatus('') }
+	{ id: 'b1', kind: 'hermes', label: 'Hermes Agent on devbox', base_url: 'http://192.168.1.20:8642', has_key: true, capabilities: HERMES, ...noteFor('hermes'), codex: null, acp: null },
+	{ id: 'b2', kind: 'open_ai', label: 'Ollama', base_url: 'http://localhost:11434/v1', has_key: false, capabilities: OPENAI, ...noteFor('open_ai'), codex: null, acp: null },
+	{ id: 'b3', kind: 'codex', label: 'ChatGPT', base_url: '', has_key: false, capabilities: CODEX, ...noteFor('codex'), codex: codexStatus(''), acp: null },
+	{ id: 'b4', kind: 'acp', label: 'opencode', base_url: '', has_key: false, capabilities: ACP, ...noteFor('acp'), codex: null, acp: agentView('opencode', 'opencode', '') },
+	{
+		id: 'b5',
+		kind: 'acp',
+		label: 'Workshop agent',
+		base_url: '/opt/workshop/bin/workshop-agent --acp',
+		has_key: false,
+		capabilities: ACP,
+		...noteFor('acp'),
+		codex: null,
+		acp: agentView('other', 'Workshop agent', '/opt/workshop/bin/workshop-agent --acp')
+	}
 ].filter((b) => b.kind !== 'codex' || codexMode() === 'ready') as BackendView[];
 
 const CODEX_PLACE: CodexSettings = { folder: '/work/garden-site', access: 'change', effort: 'medium' };
@@ -200,11 +345,12 @@ function bot(id: string, name: string, title: string, state: RunState, sinceMs: 
 		density: 'desk',
 		backend,
 		backend_label: b.label,
-		model: b.kind === 'hermes' ? null : b.kind === 'codex' ? 'gpt-6.2-sol' : 'llama3.2',
+		model: b.kind === 'hermes' || b.kind === 'acp' ? null : b.kind === 'codex' ? 'gpt-6.2-sol' : 'llama3.2',
 		role: '',
 		look: name,
-		steers: b.kind !== 'open_ai',
+		steers: b.kind !== 'open_ai' && b.kind !== 'acp',
 		codex: b.kind === 'codex' ? { ...CODEX_PLACE } : null,
+		agent: b.kind === 'acp' ? { folder: '', options: {} } : null,
 		handle: ''
 	};
 }
@@ -217,7 +363,14 @@ const bots: BotView[] = [
 	{ ...bot('alder', 'Alder', 'Nightly triage', 'error', 12 * MINUTE, 'Backend returned 429: too many requests'), role: 'Triages new issues', look: '~birch~leaf~Alder' },
 	{ ...bot('clover', 'Clover', 'Books appointments', 'done', 48 * MINUTE, null, 'b2'), look: '~bluebell~sprout~Clover' },
 	{ ...bot('wren', 'Wren', 'Summarise the meeting notes', 'idle', 90 * MINUTE, null, 'b2'), model: 'qwen2.5-coder', role: 'Summarises meetings', look: '~sage~none~Wren' },
-	{ ...bot('rowan', 'Rowan', 'Tidy the garden site', 'waiting', 3 * MINUTE, 'wants to run a command in /work/garden-site.', 'b3'), role: 'Looks after the garden website', look: '~moss~sprout~Rowan' }
+	{ ...bot('rowan', 'Rowan', 'Tidy the garden site', 'waiting', 3 * MINUTE, 'wants to run a command in /work/garden-site.', 'b3'), role: 'Looks after the garden website', look: '~moss~sprout~Rowan' },
+	{
+		...bot('bramble', 'Bramble', 'Speed up the seed catalogue tests', 'waiting', MINUTE, 'wants to run a command in its folder.', 'b4'),
+		role: 'Keeps the seed catalogue fast',
+		look: '~heather~curl~Bramble',
+		model: 'opencode/big-pickle',
+		agent: { folder: '/work/seed-catalogue', options: { model: 'opencode/big-pickle', mode: 'build' } }
+	}
 ].filter((b) => b.backend !== 'b3' || codexMode() === 'ready');
 
 const ago = (minutes: number) => now() - minutes * MINUTE;
@@ -447,6 +600,82 @@ const sessions: Record<string, Session> = {
 		seq: 0,
 		draft: '',
 		timers: []
+	},
+	'bramble-c0': {
+		...base('bramble', 12, 1),
+		items: [
+			you('m1', 12, 'The catalogue tests take over a minute. Find the slow ones and make them faster without changing what they check.'),
+			{
+				kind: 'message',
+				id: 'm2',
+				author: 'bot',
+				at_ms: ago(11),
+				text: 'I’ll time the suite first to see where the minute goes.',
+				reasoning: 'A test runner with timings will show the slow files at once.',
+				attachments: []
+			},
+			{
+				kind: 'tools',
+				id: 't1',
+				calls: [
+					{
+						id: 'c1',
+						name: 'shell',
+						input: 'pnpm vitest run --reporter=verbose',
+						status: 'ok',
+						summary: 'exit 0',
+						output: '✓ src/search.test.ts (12 tests) 41812ms\n✓ src/prices.test.ts (8 tests) 902ms\n✓ src/stock.test.ts (15 tests) 1220ms\n\nTest Files  3 passed (3)\n     Tests  35 passed (35)\n  Duration  44.10s',
+						started_at_ms: ago(11),
+						finished_at_ms: ago(10)
+					},
+					{
+						id: 'c2',
+						name: 'read',
+						input: 'src/search.test.ts',
+						status: 'ok',
+						summary: '',
+						output: '',
+						started_at_ms: ago(10),
+						finished_at_ms: ago(10) + 200
+					}
+				]
+			},
+			{ kind: 'usage', id: 'u1', at_ms: ago(9), input_tokens: 14_210, output_tokens: 388, reasoning_tokens: null },
+			{
+				kind: 'message',
+				id: 'm3',
+				author: 'bot',
+				at_ms: ago(6),
+				text: 'Nearly all of it is `search.test.ts`, which builds the whole search index again before each of its twelve tests. Building it once for the file is enough, since no test changes it.',
+				reasoning: '',
+				attachments: []
+			},
+			{
+				kind: 'tools',
+				id: 't2',
+				calls: [
+					{
+						id: 'c3',
+						name: 'edit',
+						input: 'src/search.test.ts',
+						status: 'ok',
+						summary: '+3 \u22122',
+						output: 'src/search.test.ts\n@@ -4,8 +4,9 @@\n-import { beforeEach, describe, expect, it } from \'vitest\';\n+import { beforeAll, describe, expect, it } from \'vitest\';\n import { buildIndex } from \'./search\';\n \n let index: SearchIndex;\n-beforeEach(async () => {\n+// Every test only reads the index, so one build serves the file.\n+beforeAll(async () => {\n \tindex = await buildIndex(\'fixtures/catalogue.json\');\n });',
+						started_at_ms: ago(5),
+						finished_at_ms: ago(5) + 700
+					}
+				]
+			},
+			{ kind: 'message', id: 'm4', author: 'bot', at_ms: ago(2), text: 'Changed. Now I’ll run the suite again to check the time and that every test still passes.', reasoning: '', attachments: [] }
+		],
+		request: {
+			id: 'r7',
+			kind: 'approval',
+			summary: 'wants to run a command in its folder.',
+			command: 'pnpm vitest run',
+			choices: ['once', 'always', 'deny'],
+			at_ms: ago(1)
+		}
 	},
 	'reed-c1': {
 		...base('reed', 26 * HOUR, 26 * HOUR - 4),
@@ -953,6 +1182,7 @@ function priceKey(session: string): string | null {
 	const b = owner(session);
 	if (!b) return null;
 	if (backends.find((x) => x.id === b.backend)?.kind === 'codex') return b.model ?? 'codex';
+	if (backends.find((x) => x.id === b.backend)?.kind === 'acp') return b.model ?? 'agent';
 	if (b.model) return b.model;
 	return backends.find((x) => x.id === b.backend)?.kind === 'hermes' ? 'hermes-agent' : null;
 }
@@ -962,13 +1192,21 @@ const usage: Record<string, TurnUsageView[]> = {};
 /** The bot each conversation's turns count for, kept after the conversation is deleted. */
 const spentBy: Record<string, string> = {};
 
-function recordUsage(session: string, atMs: number, input: number, output: number) {
+/** `reported` is the price an agent gave for the turn, in micros. */
+function recordUsage(session: string, atMs: number, input: number, output: number, reported: number | null = null) {
 	const by = sessions[session]?.bot;
 	if (by) spentBy[session] = by;
 	const model = priceKey(session);
 	const counts: Usage = { input_tokens: input, output_tokens: output, reasoning_tokens: null, cached_input_tokens: null };
-	const onPlan = backends.find((x) => x.id === owner(session)?.backend)?.kind === 'codex';
-	const cost: Cost = onPlan ? { type: 'subscription' } : costOf(model, counts);
+	const kind = backends.find((x) => x.id === owner(session)?.backend)?.kind;
+	const cost: Cost =
+		kind === 'acp'
+			? reported === null
+				? { type: 'subscription' }
+				: { type: 'known', micros: reported, billing: 'metered' }
+			: kind === 'codex'
+				? { type: 'subscription' }
+				: costOf(model, counts);
 	const turn = { at_ms: atMs, model, usage: counts, cost, amount_text: cost.type === 'known' ? usd(cost.micros) : null };
 	(usage[session] ??= []).unshift(turn);
 }
@@ -986,6 +1224,8 @@ recordUsage('clover-c0', ago(48), 2_210, 64);
 recordUsage('wren-c0', ago(90), 1_830, 412);
 recordUsage('wren-c1', ago(2 * DAY + 1 * HOUR - 3), 2_400, 380);
 recordUsage('wren-c2', ago(8 * DAY - 2), 2_150, 340);
+recordUsage('bramble-c0', ago(9), 14_210, 388, 21_000);
+recordUsage('bramble-c0', ago(4), 19_870, 512);
 if (codexMode() === 'ready') recordUsage('rowan-c0', ago(5), 18_940, 212);
 else delete sessions['rowan-c0'];
 
@@ -1567,6 +1807,7 @@ function patch(session: string, ...patches: ThreadPatch[]) {
 
 const HERMES_KEEPS = "Hermes keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
 const CODEX_KEEPS = "Codex keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
+const AGENT_KEEPS = "The agent keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
 
 const isYou = (item: ThreadItem) => item.kind === 'message' && item.author === 'you';
 
@@ -1638,7 +1879,7 @@ function redoTurn(session: string, edited: string | null, ids: string[] | null) 
 					return entry.attachment;
 				});
 	const allowed = lastTurnOf(session);
-	if (!(text === null ? allowed.try_again : allowed.edit)) fail('invalid', kindOf(b) === 'codex' ? CODEX_KEEPS : HERMES_KEEPS);
+	if (!(text === null ? allowed.try_again : allowed.edit)) fail('invalid', kindOf(b) === 'codex' ? CODEX_KEEPS : kindOf(b) === 'acp' ? AGENT_KEEPS : HERMES_KEEPS);
 	const first = !s.continued && !s.items.slice(0, at).some(isYou);
 	// A failed Hermes turn the server saw stays, and the same message goes again.
 	if (kindOf(b) === 'open_ai' || !s.accepted || first) {
@@ -2123,8 +2364,11 @@ function answerRequest(session: string, request: string, answer: Answer) {
 					? 'You denied it.'
 					: s.request.kind === 'approval' && answer.value === 'session'
 						? 'You allowed it for this session.'
-						: `You answered: ${answer.value}.`;
-	patch(session, { op: 'request', request: null }, { op: 'push', item: { kind: 'note', id: fresh('n'), at_ms: now(), tone: answer.type === 'deny' ? 'quiet' : 'ok', text } });
+						: s.request.kind === 'approval' && answer.value === 'deny_always'
+							? 'You denied it from now on.'
+							: `You answered: ${answer.value}.`;
+	const denied = answer.type === 'deny' || (answer.type === 'text' && answer.value === 'deny_always');
+	patch(session, { op: 'request', request: null }, { op: 'push', item: { kind: 'note', id: fresh('n'), at_ms: now(), tone: denied ? 'quiet' : 'ok', text } });
 	setState(session, 'thinking');
 	const next = s.resume ? s.resume() : finishSteps(session);
 	s.resume = undefined;
@@ -2136,6 +2380,7 @@ function resultText(kind: RequestView['kind'], answer: Answer): string {
 	if (answer.type === 'allow_always') return 'Always allowed';
 	if (answer.type === 'deny') return kind === 'approval' ? 'Denied' : 'Skipped';
 	if (kind === 'approval' && answer.value === 'session') return 'Allowed for this session';
+	if (kind === 'approval' && answer.value === 'deny_always') return 'Always denied';
 	return `Answered: ${answer.value}`;
 }
 
@@ -2183,6 +2428,8 @@ function probe(kind: BackendKind, baseUrl: string): Probe {
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const AGENTS_SANDBOXED = "A backend on a command-line agent needs Mosspit to start the agent, which a sandboxed copy of Mosspit can't do.";
 
 /** A bot's place on Codex as the core checks it: one of the two choices, and a whole folder path. */
 function checkedPlace(place: CodexSettings | null): CodexSettings {
@@ -2437,7 +2684,17 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 			const kind = args.kind as BackendKind;
 			const label = (args.label as string).trim();
 			if (!label) fail('invalid', 'Give the backend a name.');
-			if (kind === 'codex') {
+			const agent = (args.agent as string | null) ?? '';
+			if (kind === 'acp') {
+				if (updateMode() === 'flatpak') fail('unsupported', AGENTS_SANDBOXED);
+				const known = AGENTS.find((a) => a.id === agent);
+				if (known && backends.some((b) => b.acp?.agent === agent)) {
+					fail('invalid', `Mosspit already has a backend for ${known.name}, and one is all it needs.`);
+				}
+				if (!acpStatus(agent, args.baseUrl as string, label).found) {
+					fail('invalid', `Mosspit can't find ${known?.name ?? 'that program'} on this computer. Install it, or say where it is, then try again.`);
+				}
+			} else if (kind === 'codex') {
 				if (backends.some((b) => b.kind === 'codex')) fail('invalid', 'Mosspit already has a ChatGPT backend, and one is all it needs.');
 				if (!codexStatus(args.baseUrl as string).found) {
 					fail('invalid', "Mosspit can't find Codex on this computer. Install it, or say where it is, then try again.");
@@ -2451,9 +2708,10 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 				label,
 				base_url: (args.baseUrl as string).trim(),
 				has_key: Boolean(args.key),
-				capabilities: kind === 'hermes' ? HERMES : kind === 'codex' ? CODEX : OPENAI,
+				capabilities: kind === 'hermes' ? HERMES : kind === 'codex' ? CODEX : kind === 'acp' ? ACP : OPENAI,
 				...noteFor(kind),
-				codex: kind === 'codex' ? codexStatus(args.baseUrl as string) : null
+				codex: kind === 'codex' ? codexStatus(args.baseUrl as string) : null,
+				acp: kind === 'acp' ? agentView(agent, label, args.baseUrl as string) : null
 			};
 			backends.push(view);
 			emit({ type: 'backends', backends: structuredClone(backends) });
@@ -2519,8 +2777,9 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 				model: (args.model as string | null) || null,
 				role,
 				look: ((args.look as string) ?? '').trim() || name,
-				steers: b.kind !== 'open_ai',
+				steers: b.kind !== 'open_ai' && b.kind !== 'acp',
 				codex: b.kind === 'codex' ? checkedPlace(args.codex as CodexSettings | null) : null,
+				agent: b.kind === 'acp' ? checkedAgent(args.agent as AgentSettings | null) : null,
 				handle: checkedHandle(b, (args.handle as string) ?? '')
 			};
 			instructions[view.id] = text;
@@ -2543,6 +2802,10 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 			if (kind === 'codex') {
 				b.model = ((args.model as string | null) ?? '').trim() || null;
 				if (args.codex) b.codex = checkedPlace(args.codex as CodexSettings);
+			}
+			if (kind === 'acp') {
+				b.model = ((args.model as string | null) ?? '').trim() || null;
+				if (args.agent) b.agent = checkedAgent(args.agent as AgentSettings);
 			}
 			const role = tidyRole((args.role as string) ?? '');
 			const text = ((args.instructions as string) ?? '').trim();
@@ -2991,11 +3254,35 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 		case 'codex_models':
 			await wait(400);
 			return structuredClone(CODEX_MODELS);
+		case 'acp_status':
+			await wait(500);
+			if (updateMode() === 'flatpak') fail('unsupported', AGENTS_SANDBOXED);
+			return acpStatus(args.agent as string, args.path as string, args.label as string);
+		case 'acp_check': {
+			const b = backends.find((x) => x.id === args.backend);
+			if (!b?.acp) fail('not_found', 'That backend no longer exists.');
+			b.acp = agentView(b.acp.agent, b.label, b.acp.agent === 'other' ? b.base_url : '');
+			emit({ type: 'backends', backends: structuredClone(backends) });
+			return structuredClone(b);
+		}
+		case 'acp_options': {
+			await wait(700);
+			const b = backends.find((x) => x.id === args.backend);
+			if (!b?.acp) fail('not_found', 'That backend no longer exists.');
+			if (!b.acp.status.found) fail('invalid', `Mosspit can't find ${b.acp.name} on this computer. Say where it is in Backends, then try again.`);
+			if (b.acp.status.signed_in === false) fail('unauthorized', b.acp.status.sign_in);
+			return b.acp.agent === 'opencode' ? structuredClone(AGENT_OPTIONS) : [];
+		}
 		case 'choose_folder':
 			await wait(300);
 			return '/work/garden-site';
 		case 'app_info':
-			return { version, self_updates: updateMode() !== 'flatpak', codex: updateMode() !== 'flatpak' };
+			return {
+				version,
+				self_updates: updateMode() !== 'flatpak',
+				codex: updateMode() !== 'flatpak',
+				agents: AGENTS.map(({ id, name, command, schedules }) => ({ id, name, command, schedules }))
+			};
 		case 'update_settings':
 			return { ...demoUpdateSettings() };
 		case 'set_update_settings':

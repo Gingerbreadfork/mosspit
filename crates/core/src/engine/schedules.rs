@@ -551,6 +551,17 @@ impl Engine {
 
     /// Sends a run's message. A send refused outright ends the run stuck with the reason.
     async fn send_run(&self, session: &SessionId, message: &str) -> Result<(), EngineError> {
+        let record = self.session_record(session)?;
+        let refused = match self.no_schedules(&record.backend)? {
+            Some(reason) => Err(EngineError::Invalid(reason)),
+            None => Ok(()),
+        };
+        if let Err(error) = refused {
+            let reason = error.to_string();
+            self.fail_turn(session, &reason, Failure::of_engine(&error));
+            self.run_ended(session, RunOutcome::Stuck, &error_detail(&reason))?;
+            return Ok(());
+        }
         if let Err(error) = self.send(session, message).await {
             let reason = error.to_string();
             self.fail_turn(session, &reason, Failure::of_engine(&error));
@@ -715,6 +726,9 @@ impl Engine {
                 "A message can be at most 20,000 characters.".into(),
             ));
         }
+        if let Some(reason) = self.no_schedules(&bot.backend)? {
+            return Err(EngineError::Invalid(reason));
+        }
         let repeat = draft.repeat.tidy();
         repeat.check().map_err(EngineError::Invalid)?;
         Ok(Checked {
@@ -778,6 +792,7 @@ fn run_row(
         folder: bot.map(|b| b.folder.clone()).unwrap_or_default(),
         access: bot.map(|b| b.access.clone()).unwrap_or_default(),
         effort: bot.map(|b| b.effort.clone()).unwrap_or_default(),
+        options: bot.map(|b| b.options.clone()).unwrap_or_default(),
     };
     let mut titled = session.clone();
     titled.title = schedule.to_owned();

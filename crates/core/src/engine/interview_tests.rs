@@ -43,6 +43,7 @@ fn rig_timed(interview_timeout: Duration) -> Rig {
         keepalive_timeout: Duration::from_secs(30),
         interview_timeout,
         codex: crate::engine::CodexSetup::off(),
+        acp: crate::engine::AcpSetup::off(),
     })
     .unwrap();
     Rig { engine, sink, keys }
@@ -64,6 +65,7 @@ impl Rig {
                 label: "Fake".into(),
                 base_url,
                 key: Some(Secret::new(KEY)),
+                agent: String::new(),
             })
             .await
             .unwrap()

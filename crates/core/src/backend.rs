@@ -8,6 +8,7 @@ use futures_util::Stream;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::adapters::acp::AgentRun;
 use crate::adapters::codex::CodexRun;
 use crate::event::Envelope;
 use crate::ids::{RequestId, SessionId, TurnId};
@@ -167,6 +168,8 @@ pub enum BackendKind {
     OpenAi,
     /// OpenAI's Codex tool on this computer, signed in to a ChatGPT subscription.
     Codex,
+    /// A vendor's command-line agent on this computer, spoken to over the Agent Client Protocol.
+    Acp,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -194,6 +197,8 @@ pub struct TurnRequest {
     pub max_output_tokens: Option<u32>,
     /// Where and how a turn on Codex runs. Every other backend ignores it.
     pub codex: Option<CodexRun>,
+    /// Where and how a turn on an agent runs. Every other backend ignores it.
+    pub agent: Option<AgentRun>,
 }
 
 impl TurnRequest {
@@ -208,6 +213,7 @@ impl TurnRequest {
             reasoning_effort: None,
             max_output_tokens: None,
             codex: None,
+            agent: None,
         }
     }
 }

@@ -162,7 +162,9 @@ async fn a_try_out_is_sent_its_backends_note_with_the_draft() {
         let server = FakeServer::start().await;
         let rig = rig();
         let bot = match kind {
-            BackendKind::Codex => unreachable!("Codex has its own tests"),
+            BackendKind::Codex | BackendKind::Acp => {
+                unreachable!("Codex and the agents have their own tests")
+            }
             BackendKind::OpenAi => rig.chat_bot_with_instructions(&server).await,
             BackendKind::Hermes => rig.hermes_bot_with_instructions(&server).await,
         };
@@ -179,9 +181,12 @@ async fn a_try_out_is_sent_its_backends_note_with_the_draft() {
             instructions: "Answer in French.".into(),
             model,
             codex: None,
+            agent: None,
         };
         match kind {
-            BackendKind::Codex => unreachable!("Codex has its own tests"),
+            BackendKind::Codex | BackendKind::Acp => {
+                unreachable!("Codex and the agents have their own tests")
+            }
             BackendKind::OpenAi => server.enqueue(reply("Bonjour", 1, 1)),
             BackendKind::Hermes => hermes_run(&server, "run_t", "Bonjour"),
         }
@@ -194,7 +199,9 @@ async fn a_try_out_is_sent_its_backends_note_with_the_draft() {
             "Answer in French.",
         );
         let sent = match kind {
-            BackendKind::Codex => unreachable!("Codex has its own tests"),
+            BackendKind::Codex | BackendKind::Acp => {
+                unreachable!("Codex and the agents have their own tests")
+            }
             BackendKind::OpenAi => systems(&server).remove(0),
             BackendKind::Hermes => instructions(&server).remove(0),
         };

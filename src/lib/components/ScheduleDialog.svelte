@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
+	import { agentBackend, noScheduleLine } from '$lib/agents';
 	import { app, deleteSchedule, editSchedule, newSchedule, schedulePreview } from '$lib/app.svelte';
 	import type { CommandError, ScheduleView } from '$lib/core/index';
 	import {
@@ -53,7 +54,12 @@
 		const next = schedule?.next_due_ms;
 		return next ? nextRunLine(next, Date.now(), app.hour12) : '';
 	});
-	const reason = $derived(whyNot(draft, due));
+	/** Why the chosen bot can't have a schedule, when its agent's terms forbid it. */
+	const barred = $derived.by(() => {
+		const agent = agentBackend({ backend: app.bots.find((b) => b.id === draft.bot)?.backend ?? '' }, app.backends);
+		return agent && !agent.schedules ? noScheduleLine(agent.name) : null;
+	});
+	const reason = $derived(barred ?? whyNot(draft, due));
 	const minuteOptions = Array.from({ length: 60 }, (_, i) => i);
 	const hourOptions = Array.from({ length: 24 }, (_, i) => i + 1);
 
@@ -146,6 +152,9 @@
 				{/each}
 			</select>
 		</label>
+		{#if barred}
+			<p class="note" role="status">{barred}</p>
+		{/if}
 		<label class="field">
 			<span>Name</span>
 			<input bind:this={nameInput} bind:value={draft.name} maxlength={NAME_LIMIT} placeholder="Morning build check" />
@@ -265,7 +274,7 @@
 			{#if schedule && !asking}
 				<button type="button" class="btn delete" onclick={ask}>Delete schedule</button>
 			{/if}
-			<span class="why" role="status">{error || reason || ''}</span>
+			<span class="why" role="status">{error || (barred ? '' : reason) || ''}</span>
 			<button type="button" class="btn" onclick={onclose}>Cancel <kbd>Esc</kbd></button>
 			<button type="submit" class="btn primary" disabled={saving || reason !== null}>
 				{saving ? 'Saving…' : schedule ? 'Save' : 'Create'}

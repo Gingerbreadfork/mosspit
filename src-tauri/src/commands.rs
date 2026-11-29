@@ -1,5 +1,6 @@
 //! The commands the UI calls. Each one hands its work to the session engine.
 
+use mosspit_core::adapters::acp::{AcpStatus, AgentOption, AgentSettings, AgentView, agent_views};
 use mosspit_core::adapters::codex::{CodexModel, CodexSettings, CodexStatus};
 use mosspit_core::attachment::Attachment;
 use mosspit_core::backend::{Answer, BackendKind, Probe, Secret};
@@ -25,6 +26,7 @@ use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{AppHandle, State};
 use ts_rs::TS;
 
+use crate::approve;
 use crate::copied;
 use crate::engine::Core;
 use crate::error::{CommandError, ErrorCode};
@@ -66,32 +68,41 @@ pub fn subscribe(core: State<'_, Core>, channel: Channel<ViewUpdate>) -> Command
 
 #[tauri::command]
 pub async fn test_backend(
+    app: AppHandle,
     core: State<'_, Core>,
     kind: BackendKind,
     base_url: String,
     key: Option<String>,
 ) -> CommandResult<Probe> {
     codex_allowed(kind)?;
+    approve::typed_command(&app, &core, kind, "", &base_url, "").await?;
     Ok(core
         .engine
         .test_backend(kind, &base_url, secret(key))
         .await?)
 }
 
+/// Saves a backend. A program the person typed for it must first be allowed in the shell's
+/// own dialog.
 #[tauri::command]
 pub async fn add_backend(
+    app: AppHandle,
     core: State<'_, Core>,
     kind: BackendKind,
     label: String,
     base_url: String,
     key: Option<String>,
+    agent: Option<String>,
 ) -> CommandResult<BackendView> {
     codex_allowed(kind)?;
+    let agent = agent.unwrap_or_default();
+    approve::typed_command(&app, &core, kind, &agent, &base_url, &label).await?;
     let new = NewBackend {
         kind,
         label,
         base_url,
         key: secret(key),
+        agent,
     };
     Ok(core.engine.add_backend(new).await?)
 }
@@ -130,6 +141,7 @@ pub fn new_bot(
     instructions: String,
     look: String,
     codex: Option<CodexSettings>,
+    agent: Option<AgentSettings>,
 ) -> CommandResult<BotView> {
     let new = NewBot {
         backend,
@@ -141,6 +153,7 @@ pub fn new_bot(
         instructions,
         look,
         codex,
+        agent,
     };
     Ok(core.engine.new_bot(new)?)
 }
@@ -157,6 +170,7 @@ pub fn edit_bot(
     instructions: String,
     look: String,
     codex: Option<CodexSettings>,
+    agent: Option<AgentSettings>,
 ) -> CommandResult<BotView> {
     let edit = EditBot {
         handle,
@@ -166,6 +180,7 @@ pub fn edit_bot(
         instructions,
         look,
         codex,
+        agent,
     };
     Ok(core.engine.edit_bot(&bot, edit)?)
 }
@@ -209,6 +224,7 @@ pub async fn trial_send(
     instructions: String,
     model: Option<String>,
     codex: Option<CodexSettings>,
+    agent: Option<AgentSettings>,
     text: String,
 ) -> CommandResult<()> {
     let draft = TrialDraft {
@@ -217,6 +233,7 @@ pub async fn trial_send(
         instructions,
         model,
         codex,
+        agent,
     };
     Ok(core.engine.trial_send(&trial, draft, &text).await?)
 }
@@ -658,8 +675,10 @@ pub struct AppInfo {
     pub version: String,
     /// False under Flatpak and on mobile, where the store the app came from updates it.
     pub self_updates: bool,
-    /// False under Flatpak, whose sandbox can't start Codex.
+    /// False under Flatpak, whose sandbox can't start Codex or any other agent.
     pub codex: bool,
+    /// The command-line agents Mosspit knows by name.
+    pub agents: Vec<AgentView>,
 }
 
 #[tauri::command]
@@ -668,15 +687,21 @@ pub fn app_info() -> AppInfo {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         self_updates: cfg!(desktop) && flatpak::app_id().is_none(),
         codex: flatpak::app_id().is_none(),
+        agents: agent_views(),
     }
 }
 
 /// Refuses a ChatGPT backend where Codex can't be started.
 fn codex_allowed(kind: BackendKind) -> CommandResult<()> {
-    if kind == BackendKind::Codex && flatpak::app_id().is_some() {
+    if flatpak::app_id().is_some() {
+        let message = match kind {
+            BackendKind::Codex => flatpak::NO_CODEX,
+            BackendKind::Acp => flatpak::NO_AGENTS,
+            BackendKind::Hermes | BackendKind::OpenAi => return Ok(()),
+        };
         return Err(CommandError {
             code: ErrorCode::Unsupported,
-            message: flatpak::NO_CODEX.to_owned(),
+            message: message.to_owned(),
         });
     }
     Ok(())
@@ -684,8 +709,13 @@ fn codex_allowed(kind: BackendKind) -> CommandResult<()> {
 
 /// What Mosspit finds of Codex at the path given, or where it usually is when it is empty.
 #[tauri::command]
-pub async fn codex_status(core: State<'_, Core>, path: String) -> CommandResult<CodexStatus> {
+pub async fn codex_status(
+    app: AppHandle,
+    core: State<'_, Core>,
+    path: String,
+) -> CommandResult<CodexStatus> {
     codex_allowed(BackendKind::Codex)?;
+    approve::typed_command(&app, &core, BackendKind::Codex, "", &path, "ChatGPT").await?;
     Ok(core.engine.codex_status(&path).await?)
 }
 
@@ -726,6 +756,36 @@ pub async fn codex_models(
     backend: BackendId,
 ) -> CommandResult<Vec<CodexModel>> {
     Ok(core.engine.codex_models(&backend).await?)
+}
+
+/// What Mosspit finds of an agent: a named one where it usually is or at `path`, or another
+/// agent from the command line in `path`. A typed program is allowed in the native dialog first.
+#[tauri::command]
+pub async fn acp_status(
+    app: AppHandle,
+    core: State<'_, Core>,
+    agent: String,
+    path: String,
+    label: String,
+) -> CommandResult<AcpStatus> {
+    codex_allowed(BackendKind::Acp)?;
+    approve::typed_command(&app, &core, BackendKind::Acp, &agent, &path, &label).await?;
+    Ok(core.engine.acp_status(&agent, &path, &label).await?)
+}
+
+/// Asks a saved agent again whether it is there and signed in.
+#[tauri::command]
+pub async fn acp_check(core: State<'_, Core>, backend: BackendId) -> CommandResult<BackendView> {
+    Ok(core.engine.acp_check(&backend).await?)
+}
+
+/// The options a saved agent offers its sessions, such as its models.
+#[tauri::command]
+pub async fn acp_options(
+    core: State<'_, Core>,
+    backend: BackendId,
+) -> CommandResult<Vec<AgentOption>> {
+    Ok(core.engine.acp_options(&backend).await?)
 }
 
 /// Opens the system's folder picker and returns the folder chosen, or none when the person
@@ -1076,6 +1136,7 @@ pub(crate) mod tests {
             keepalive_timeout: Duration::from_secs(1),
             interview_timeout: Duration::from_secs(1),
             codex: mosspit_core::engine::CodexSetup::off(),
+            acp: mosspit_core::engine::AcpSetup::off(),
         })
         .unwrap()
     }

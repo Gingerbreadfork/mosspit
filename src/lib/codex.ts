@@ -9,7 +9,7 @@ export const HIGH_USE = 90;
 export const NOT_FOUND =
 	"Mosspit uses OpenAI's Codex tool to reach your ChatGPT subscription, and can't find it on this computer. Install it, then try again.";
 export const WAITING = 'Waiting for you to sign in in your browser…';
-export const NO_CODEX_HERE = "This copy of Mosspit runs in a sandbox, which can't start Codex.";
+export const NO_CODEX_HERE = "This copy of Mosspit runs in a sandbox, which can't start Codex or any other command-line agent.";
 
 export const ACCESS_CHOICES: readonly { value: Access; label: string }[] = [
 	{ value: 'read', label: 'Read. It asks before running or changing anything.' },

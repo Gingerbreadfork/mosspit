@@ -608,6 +608,39 @@ pub fn codex_server(event: CodexServer, version: Option<&Version>) {
     }
 }
 
+/// What became of an agent's program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentServer {
+    Started,
+    /// Mosspit stopped it.
+    Stopped,
+    /// Mosspit ended it because a stopped turn didn't end.
+    Ended,
+    /// It ended without being asked to.
+    Died,
+}
+
+/// An agent's program started, stopped or died. `agent` is the named agent's id from the
+/// fixed list, or "other", and `version` the agent's own, when known.
+pub fn acp_server(event: AgentServer, agent: &'static str, version: Option<&Version>) {
+    let version = version.map(Version::as_str);
+    match event {
+        AgentServer::Started => {
+            info!(target: area::BACKEND, kind = "acp", agent, agent_version = version, "agent_started");
+        }
+        AgentServer::Stopped => info!(target: area::BACKEND, kind = "acp", agent, "agent_stopped"),
+        AgentServer::Ended => {
+            warn!(target: area::BACKEND, kind = "acp", agent, "agent_ended_after_stop")
+        }
+        AgentServer::Died => warn!(target: area::BACKEND, kind = "acp", agent, "agent_died"),
+    }
+}
+
+/// What Mosspit found of an agent: whether it is on this computer and whether it is signed in.
+pub fn acp_checked(agent: &'static str, found: bool, signed_in: Option<bool>) {
+    info!(target: area::BACKEND, kind = "acp", agent, found, signed_in, "checked");
+}
+
 /// What Mosspit found of Codex: whether it is on this computer, its version, whether it is
 /// signed in to ChatGPT and the plan, a word from a fixed list.
 pub fn codex_checked(
@@ -1188,6 +1221,7 @@ fn kind_name(kind: BackendKind) -> &'static str {
         BackendKind::Hermes => "hermes",
         BackendKind::OpenAi => "openai",
         BackendKind::Codex => "codex",
+        BackendKind::Acp => "acp",
     }
 }
 

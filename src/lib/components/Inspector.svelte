@@ -2,8 +2,9 @@
 	import { tick } from 'svelte';
 	import { getIdentity } from '$lib/app.svelte';
 	import { isUnencrypted } from '$lib/core/address';
+	import { commandLine, noScheduleLine, unpricedLine } from '$lib/agents';
 	import { ACCESS_CHOICES, folderLabel } from '$lib/codex';
-	import { capabilitySentences, KIND_NAMES } from '$lib/core/capabilities';
+	import { capabilitySentences, kindName } from '$lib/core/capabilities';
 	import { costWords, needsPrice, spendText, tokenCount, turnTime, unpricedModel } from '$lib/core/cost';
 	import { prefs } from '$lib/prefs.svelte';
 	import type {
@@ -97,6 +98,10 @@
 
 	/** A bot on a ChatGPT subscription, whose turns the plan covers. */
 	const onPlan = $derived(backend?.kind === 'codex');
+	/** The agent a bot runs on, whose own plan or billing covers the turns it reports no price for. */
+	const agent = $derived(backend?.kind === 'acp' ? backend.acp : null);
+	const agentName = $derived(agent?.name || 'The agent');
+	const agentUnpriced = $derived(agent !== null && turns.some((turn) => turn.cost.type === 'subscription'));
 	// A Hermes conversation has no history of its own to switch between, and one held elsewhere
 	// has nothing kept here yet. A schedule lists its runs, and before any run has nothing else.
 	const tabs = $derived.by<readonly Tab[]>(() => {
@@ -204,7 +209,8 @@
 {/snippet}
 
 {#snippet abilities()}
-	{#if backend}
+	<!-- An agent's tools are its own, so there is nothing of Mosspit's to list. -->
+	{#if backend && backend.kind !== 'acp'}
 		{#key `${backend.id}/${bot.handle}`}
 			<Abilities name={bot.name} backend={backend.id} handle={bot.handle} chat={backend.kind !== 'hermes'} />
 		{/key}
@@ -275,11 +281,18 @@
 			{:else}
 				{#if onPlan}
 					<p class="total">Included in your ChatGPT plan.</p>
+				{:else if agent}
+					{#if total && prefs.showPrices && total.known > 0}
+						<p class="total" class:paired={showBotTotal && allTotal !== null}>{spendText('Total', total)}</p>
+					{/if}
 				{:else if total && prefs.showPrices}
 					<p class="total" class:paired={showBotTotal && allTotal !== null}>{spendText('Total', total)}</p>
 				{/if}
 				{#if showBotTotal && allTotal && !onPlan}
 					<p class="total all">{spendText('All conversations', allTotal)}</p>
+				{/if}
+				{#if agentUnpriced}
+					<p class="total all note">{unpricedLine(agentName)}</p>
 				{/if}
 				{#if unpriced !== undefined && prefs.showPrices}
 					<div class="missing">
@@ -444,7 +457,9 @@
 			</section>
 			<section class="card" aria-label="Schedules">
 				<h3>Schedules</h3>
-				{#if schedules.length === 0}
+				{#if agent && !agent.schedules}
+					<p class="quiet">{noScheduleLine(agent.name)}</p>
+				{:else if schedules.length === 0}
 					<p class="quiet">None. A schedule sends {bot.name} a message at set times.</p>
 				{:else}
 					<ul class="links">
@@ -456,15 +471,25 @@
 						{/each}
 					</ul>
 				{/if}
-				<button type="button" class="btn" onclick={() => onnewschedule?.()}>New schedule</button>
+				{#if !agent || agent.schedules}
+					<button type="button" class="btn" onclick={() => onnewschedule?.()}>New schedule</button>
+				{/if}
 			</section>
 			<dl class="about">
 				<dt>Backend</dt>
 				<dd>
 					{#if backend}
 						<span>{backend.label}</span>
-						<span class="quiet">{KIND_NAMES[backend.kind]}</span>
-						{#if backend.kind !== 'codex'}
+						{#if kindName(backend) !== backend.label}
+							<span class="quiet">{kindName(backend)}</span>
+						{/if}
+						{#if backend.kind === 'acp'}
+							{#if backend.acp?.command}
+								<span class="line">
+									<span class="mono address">{commandLine(backend.acp.command)}</span>
+								</span>
+							{/if}
+						{:else if backend.kind !== 'codex'}
 							<span class="line">
 								<span class="mono address">{backend.base_url}</span>
 								{#if isUnencrypted(backend.base_url)}
@@ -478,6 +503,10 @@
 				</dd>
 				<dt>Model</dt>
 				<dd>{bot.model ?? "The backend's own choice"}</dd>
+				{#if bot.agent}
+					<dt>Folder</dt>
+					<dd class:mono={bot.agent.folder !== ''}>{folderLabel(bot.agent.folder)}</dd>
+				{/if}
 				{#if bot.codex}
 					<dt>Folder</dt>
 					<dd class:mono={bot.codex.folder !== ""}>{folderLabel(bot.codex.folder)}</dd>
@@ -488,7 +517,7 @@
 				<dd>
 					{#if backend?.capabilities}
 						<ul class="caps">
-							{#each capabilitySentences(backend.capabilities, backend.kind) as sentence (sentence)}
+							{#each capabilitySentences(backend.capabilities, backend.kind, agentName) as sentence (sentence)}
 								<li>{sentence}</li>
 							{/each}
 						</ul>

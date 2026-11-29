@@ -1,29 +1,13 @@
 <script lang="ts">
-	import { chooseFolder } from '$lib/app.svelte';
-	import { ACCESS_CHOICES, ACCESS_HINT, effortLabel, efforts, folderLabel } from '$lib/codex';
-	import type { CommandError } from '$lib/core/index';
+	import { ACCESS_CHOICES, ACCESS_HINT, effortLabel, efforts } from '$lib/codex';
 	import type { BotDraft } from '$lib/editor.svelte';
+	import FolderField from './FolderField.svelte';
 
 	let { draft }: { draft: BotDraft } = $props();
 
 	const id = $props.id();
-	let choosing = $state(false);
-	let error = $state('');
 
 	const choices = $derived(efforts(draft.codexModel));
-
-	async function choose() {
-		choosing = true;
-		error = '';
-		try {
-			const folder = await chooseFolder();
-			if (folder !== null) draft.folder = folder;
-		} catch (e) {
-			error = (e as CommandError).message;
-		} finally {
-			choosing = false;
-		}
-	}
 </script>
 
 <section class="place" aria-label="Where it works">
@@ -40,19 +24,7 @@
 		</label>
 	{/if}
 
-	<div class="field">
-		<span id="{id}-folder-label">Folder</span>
-		<div class="folder" role="group" aria-labelledby="{id}-folder-label">
-			<span class="where" class:mono={draft.folder !== ''} title={folderLabel(draft.folder)}>{folderLabel(draft.folder)}</span>
-			<button type="button" class="quiet-btn" disabled={choosing} onclick={choose}>Choose a folder</button>
-			{#if draft.folder !== ''}
-				<button type="button" class="quiet-btn" onclick={() => (draft.folder = '')}>Use its own</button>
-			{/if}
-		</div>
-		{#if error}
-			<p class="note" role="alert">{error}</p>
-		{/if}
-	</div>
+	<FolderField bind:folder={draft.folder} />
 
 	<fieldset aria-describedby="{id}-access-hint">
 		<legend>In its folder it may</legend>
@@ -76,22 +48,6 @@
 	.field > span {
 		color: var(--quiet);
 		font-size: var(--text-s);
-	}
-
-	.folder {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		min-height: var(--target);
-		min-width: 0;
-	}
-
-	.where {
-		flex: 1;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 
 	fieldset {
@@ -120,25 +76,5 @@
 		min-height: 0;
 		margin: 3px 0 0;
 		accent-color: var(--moss);
-	}
-
-	.quiet-btn {
-		flex: none;
-		min-height: var(--target);
-		padding: 0 8px;
-		border: 1px solid var(--control);
-		border-radius: var(--radius-m);
-		color: var(--quiet);
-		font-size: var(--text-s);
-		white-space: nowrap;
-		transition: background-color 120ms var(--ease);
-	}
-
-	.quiet-btn:hover:not(:disabled) {
-		background: var(--hover);
-	}
-
-	.quiet-btn:disabled {
-		opacity: 0.5;
 	}
 </style>

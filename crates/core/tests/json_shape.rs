@@ -107,6 +107,7 @@ fn bot_view_uses_snake_case_fields_and_values() {
         worked: 0,
         codex: None,
         handle: "researcher".into(),
+        agent: None,
     };
     let json = serde_json::to_value(&bot).unwrap();
 

@@ -187,6 +187,7 @@ fn rig_full(store: Store, idle_timeout: Duration, stop_timeout: Duration) -> Rig
         keepalive_timeout: Duration::from_secs(5),
         interview_timeout: Duration::from_secs(5),
         codex: crate::engine::CodexSetup::off(),
+        acp: crate::engine::AcpSetup::off(),
     })
     .unwrap();
     Rig { engine, sink, keys }
@@ -237,6 +238,7 @@ impl Rig {
                 label: "Fake".into(),
                 base_url: format!("{}/v1", server.url()),
                 key: Some(Secret::new("sk-test-key")),
+                agent: String::new(),
             })
             .await
             .unwrap();
@@ -251,6 +253,7 @@ impl Rig {
                 instructions: String::new(),
                 look: String::new(),
                 codex: None,
+                agent: None,
             })
             .unwrap()
             .conversation
@@ -286,6 +289,7 @@ impl Rig {
                 instructions: String::new(),
                 look: String::new(),
                 codex: None,
+                agent: None,
             })
             .unwrap()
             .conversation
@@ -306,6 +310,8 @@ impl Rig {
                 capabilities: Some(stub.caps.clone()),
                 note_on: true,
                 note: None,
+                agent: String::new(),
+                command: None,
             })
             .unwrap();
         lock(&self.engine.inner.backends).insert((id.clone(), String::new()), stub);
@@ -1420,6 +1426,7 @@ fn edit(name: &str, model: Option<&str>) -> EditBot {
         instructions: String::new(),
         look: String::new(),
         codex: None,
+        agent: None,
     }
 }
 
@@ -1555,6 +1562,7 @@ fn identity_edit(name: &str, role: &str, instructions: &str, look: &str) -> Edit
         instructions: instructions.into(),
         look: look.into(),
         codex: None,
+        agent: None,
     }
 }
 
@@ -1582,6 +1590,7 @@ async fn a_new_bot_keeps_its_identity_and_shows_its_role_and_look() {
             instructions: "\n Be brief. \n".into(),
             look: " moss-7 ".into(),
             codex: None,
+            agent: None,
         })
         .unwrap();
 
@@ -1691,6 +1700,7 @@ async fn an_identity_over_the_limits_is_refused() {
             instructions: String::new(),
             look: String::new(),
             codex: None,
+            agent: None,
         })
         .unwrap_err();
     assert!(matches!(refused, EngineError::Invalid(_)));
@@ -1865,6 +1875,7 @@ fn draft(name: &str, role: &str, instructions: &str, model: Option<&str>) -> Tri
         instructions: instructions.into(),
         model: model.map(Into::into),
         codex: None,
+        agent: None,
     }
 }
 
@@ -1992,7 +2003,7 @@ async fn a_trial_turn_sends_the_draft_identity_and_model() {
         .iter()
         .rev()
         .find_map(|update| match update {
-            ViewUpdate::Trial { bot } => Some(bot.clone()),
+            ViewUpdate::Trial { bot } => Some((**bot).clone()),
             _ => None,
         })
         .unwrap();
@@ -2305,6 +2316,7 @@ async fn changing_a_hermes_bot_s_key_keeps_its_open_approval_answerable() {
             label: "Home".into(),
             base_url: server.url(),
             key: Some(Secret::new("hk-server")),
+            agent: String::new(),
         })
         .await
         .unwrap()

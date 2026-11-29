@@ -153,6 +153,7 @@
 			look: open.look,
 			steers: true,
 			codex: null,
+			agent: null,
 			handle: open.handle
 		};
 	}
@@ -180,6 +181,7 @@
 			look: view.look,
 			steers: true,
 			codex: bot?.codex ?? null,
+			agent: bot?.agent ?? null,
 			handle: bot?.handle ?? ''
 		};
 	}

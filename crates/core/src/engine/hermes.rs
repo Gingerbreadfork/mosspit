@@ -644,6 +644,7 @@ fn section_view(
         folder: String::new(),
         access: String::new(),
         effort: String::new(),
+        options: std::collections::BTreeMap::new(),
     };
     let view = live_view(live, BackendKind::Hermes);
     HermesConversationView {

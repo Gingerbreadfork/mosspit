@@ -74,7 +74,7 @@ async fn live(kind: BackendKind) -> Option<Live> {
     let prefix = match kind {
         BackendKind::Hermes => "MOSSPIT_LIVE_HERMES",
         BackendKind::OpenAi => "MOSSPIT_LIVE_CHAT",
-        BackendKind::Codex => return None,
+        BackendKind::Codex | BackendKind::Acp => return None,
     };
     let Ok(base_url) = std::env::var(format!("{prefix}_URL")) else {
         eprintln!("{prefix}_URL is not set, so there is no server to check");
@@ -97,6 +97,7 @@ async fn live(kind: BackendKind) -> Option<Live> {
         keepalive_timeout: Duration::from_secs(35),
         interview_timeout: Duration::from_secs(120),
         codex: mosspit_core::engine::CodexSetup::off(),
+        acp: mosspit_core::engine::AcpSetup::off(),
     })
     .unwrap();
     let backend = engine
@@ -105,6 +106,7 @@ async fn live(kind: BackendKind) -> Option<Live> {
             label: "Live".into(),
             base_url,
             key: std::env::var(format!("{prefix}_KEY")).ok().map(Secret::new),
+            agent: String::new(),
         })
         .await
         .unwrap()
@@ -187,6 +189,7 @@ async fn a_role_shapes_replies_and_an_edit_applies_next(kind: BackendKind) {
             instructions: SAILOR.into(),
             look: String::new(),
             codex: None,
+            agent: None,
         })
         .unwrap();
     let (bot, conversation) = (view.id, view.conversation);
@@ -217,6 +220,7 @@ async fn a_role_shapes_replies_and_an_edit_applies_next(kind: BackendKind) {
                 instructions: GARDENER.into(),
                 look: String::new(),
                 codex: None,
+                agent: None,
             },
         )
         .unwrap();
@@ -263,6 +267,7 @@ async fn a_trial_follows_the_draft(kind: BackendKind) {
         instructions: instructions.into(),
         model: live.model.clone(),
         codex: None,
+        agent: None,
     };
 
     live.engine
@@ -373,6 +378,7 @@ async fn a_new_conversation_starts_fresh_and_an_old_one_continues(kind: BackendK
             instructions: String::new(),
             look: String::new(),
             codex: None,
+            agent: None,
         })
         .unwrap();
     let (bot, first) = (view.id, view.conversation);
@@ -437,6 +443,7 @@ fn plain_bot(live: &Live, name: &str) -> SessionId {
             instructions: String::new(),
             look: String::new(),
             codex: None,
+            agent: None,
         })
         .unwrap()
         .conversation

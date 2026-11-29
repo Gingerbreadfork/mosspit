@@ -31,6 +31,7 @@ impl Rig {
                 label: "Fake Hermes".into(),
                 base_url: server.url(),
                 key: Some(Secret::new("sk-test-key")),
+                agent: String::new(),
             })
             .await
             .unwrap();
@@ -46,6 +47,7 @@ impl Rig {
                 instructions: String::new(),
                 look: String::new(),
                 codex: None,
+                agent: None,
             })
             .unwrap();
         (bot.conversation, bot.id)
@@ -360,6 +362,7 @@ async fn trials_announce_nothing() {
         instructions: String::new(),
         model: Some("test-model".into()),
         codex: None,
+        agent: None,
     };
     let settles_as = async |state: RunState| {
         for _ in 0..400 {

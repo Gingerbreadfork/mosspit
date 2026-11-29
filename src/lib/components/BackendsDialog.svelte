@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import {
+		acpCheck,
+		acpStatus,
 		addBackend,
 		app,
 		codexCancelSignIn,
@@ -20,17 +22,39 @@
 		usageParts,
 		WAITING
 	} from '$lib/codex';
+	import {
+		agentChoice,
+		agentEntries,
+		agentOf,
+		COMMAND_HINT,
+		COMMAND_PLACEHOLDER,
+		commandLine,
+		formState as agentFormState,
+		foundLine as agentFoundLine,
+		lookingLine,
+		notFoundLine,
+		OTHER,
+		programOf,
+		rowLine as agentRowLine,
+		type KindChoice
+	} from '$lib/agents';
 	import { isUnencrypted } from '$lib/core/address';
-	import { KIND_NAMES } from '$lib/core/capabilities';
-	import type { BackendKind, CodexStatus, CommandError, Probe } from '$lib/core/index';
+	import { KIND_NAMES, kindName } from '$lib/core/capabilities';
+	import type { AcpStatus, BackendKind, CodexStatus, CommandError, Probe } from '$lib/core/index';
 	import { noteLine } from '$lib/note';
 	import { updates } from '$lib/updates.svelte';
+	import CodeText from './CodeText.svelte';
 	import Dialog from './Dialog.svelte';
 	import NoteDialog from './NoteDialog.svelte';
 
 	let { onclose }: { onclose: () => void } = $props();
 
-	let kind = $state<BackendKind>('hermes');
+	const id = $props.id();
+
+	/** The Kind list's choice: a kind, or one agent. */
+	let choice = $state<KindChoice>('hermes');
+	const agentId = $derived(agentOf(choice));
+	const kind = $derived<BackendKind>(agentId ? 'acp' : (choice as BackendKind));
 	let label = $state('');
 	let address = $state('');
 	// The key lives only in this field. It is cleared on save and dropped with the dialog.
@@ -43,7 +67,7 @@
 	const noteBackend = $derived(app.backends.find((b) => b.id === noteFor));
 
 	const placeholder = $derived(kind === 'hermes' ? 'http://192.168.1.20:8642' : 'http://host:port/v1');
-	const plain = $derived(kind !== 'codex' && isUnencrypted(address));
+	const plain = $derived((kind === 'hermes' || kind === 'open_ai') && isUnencrypted(address));
 
 	/** Where Codex is, when the person says. Empty means where it usually is. */
 	let codexPath = $state('');
@@ -54,10 +78,42 @@
 	const haveCodex = $derived(app.backends.some((b) => b.kind === 'codex'));
 	const SIGN_IN_CHECK_MS = 2000;
 
-	// The rows show the plan and usage, read again each time the dialog opens.
+	const isOther = $derived(agentId === OTHER);
+	/** The named agent chosen, when one is. */
+	const named = $derived(isOther ? undefined : updates.agents.find((a) => a.id === agentId));
+	const agentName = $derived(named?.name ?? (label.trim() || 'the agent'));
+	/** Where the named agent is, when the person says. Empty means where it usually is. */
+	let agentPath = $state('');
+	/** Another agent's whole command line. */
+	let command = $state('');
+	let agentStatus = $state<AcpStatus | null>(null);
+	let agentChecking = $state(false);
+	let agentError = $state('');
+	const agentState = $derived(agentFormState(agentStatus, agentChecking, agentError !== ''));
+	const haveAgent = $derived(named !== undefined && app.backends.some((b) => b.kind === 'acp' && b.acp?.agent === named.id));
+	/** The name the form filled in for an agent, which a change of kind takes back. */
+	let autoLabel = '';
+
+	const testBlocked = $derived.by(() => {
+		if (named) return haveAgent || agentChecking;
+		if (isOther) return agentChecking || !command.trim();
+		return kind === 'codex' ? haveCodex || checking : !address.trim();
+	});
+	const saveBlocked = $derived.by(() => {
+		if (named) return haveAgent || agentState === 'checking' || agentState === 'missing';
+		if (isOther) return !command.trim();
+		return kind === 'codex' && (haveCodex || codexState === 'checking' || codexState === 'missing');
+	});
+	const savePrimary = $derived.by(() => {
+		if (kind === 'acp') return agentStatus !== null && agentState === 'found';
+		return kind !== 'codex' || codexState === 'signed_in';
+	});
+
+	// The rows show what Mosspit finds, read again each time the dialog opens.
 	onMount(() => {
 		for (const backend of app.backends) {
 			if (backend.kind === 'codex') codexCheck(backend.id).catch(() => {});
+			if (backend.kind === 'acp') acpCheck(backend.id).catch(() => {});
 		}
 	});
 
@@ -87,8 +143,34 @@
 		}
 	}
 
+	async function checkAgent() {
+		const id = agentId;
+		if (!id) return;
+		agentChecking = true;
+		agentError = '';
+		try {
+			const found = await acpStatus(id, isOther ? command.trim() : agentPath.trim(), label.trim() || agentName);
+			if (agentId === id) agentStatus = found;
+		} catch (error) {
+			if (agentId === id) agentError = (error as CommandError).message;
+		} finally {
+			if (agentId === id) agentChecking = false;
+		}
+	}
+
 	function kindChanged() {
 		result = null;
+		agentStatus = null;
+		agentError = '';
+		agentChecking = false;
+		agentPath = '';
+		if (autoLabel && label === autoLabel) label = '';
+		autoLabel = '';
+		if (named) {
+			if (!label.trim()) label = autoLabel = named.name;
+			if (!haveAgent) checkAgent();
+			return;
+		}
 		if (kind !== 'codex') return;
 		if (!label.trim()) label = 'ChatGPT';
 		if (!haveCodex && status === null) check();
@@ -119,6 +201,13 @@
 	}
 
 	async function test() {
+		if (kind === 'acp') {
+			busy = 'test';
+			result = null;
+			await checkAgent();
+			busy = null;
+			return;
+		}
 		if (kind === 'codex') {
 			busy = 'test';
 			result = null;
@@ -143,10 +232,17 @@
 		result = null;
 		try {
 			const view =
-				kind === 'codex' ? await addBackend(kind, label, codexPath, null) : await addBackend(kind, label, address, key || null);
+				kind === 'acp'
+					? await addBackend(kind, label, isOther ? command.trim() : agentPath.trim(), null, agentId)
+					: kind === 'codex'
+						? await addBackend(kind, label, codexPath, null)
+						: await addBackend(kind, label, address, key || null);
 			key = '';
 			label = '';
 			address = '';
+			command = '';
+			agentStatus = null;
+			autoLabel = '';
 			result = { ok: true, text: `Added ${view.label}.` };
 		} catch (error) {
 			result = { ok: false, text: (error as CommandError).message };
@@ -172,7 +268,9 @@
 				<li>
 					<div class="line">
 						<b>{backend.label}</b>
-						<span class="kind">{KIND_NAMES[backend.kind]}</span>
+						{#if kindName(backend) !== backend.label}
+							<span class="kind">{kindName(backend)}</span>
+						{/if}
 						<button type="button" class="btn remove" onclick={() => remove(backend.id)}>Remove</button>
 					</div>
 					{#if backend.kind === 'codex'}
@@ -184,6 +282,15 @@
 							<p class="usage">
 								{#each parts as part, i (part.text)}<span class:high={part.high}>{part.text}</span>{i < parts.length - 1 ? ', ' : ''}{/each}
 							</p>
+						{/if}
+					{:else if backend.kind === 'acp'}
+						<div class="line">
+							<span class="told"><CodeText text={agentRowLine(backend.acp)} /></span>
+						</div>
+						{#if backend.acp?.command}
+							<div class="line">
+								<span class="mono address" title={commandLine(backend.acp.command)}>{commandLine(backend.acp.command)}</span>
+							</div>
 						{/if}
 					{:else}
 						<div class="line">
@@ -211,11 +318,14 @@
 	<form onsubmit={save}>
 		<label class="field">
 			<span>Kind</span>
-			<select bind:value={kind} onchange={kindChanged}>
+			<select bind:value={choice} onchange={kindChanged}>
 				<option value="hermes">{KIND_NAMES.hermes}</option>
 				<option value="open_ai">{KIND_NAMES.open_ai}</option>
 				{#if updates.codex}
 					<option value="codex">{KIND_NAMES.codex}</option>
+					{#each agentEntries(updates.agents) as agent (agent.id)}
+						<option value={agentChoice(agent.id)}>{agent.name}</option>
+					{/each}
 				{/if}
 			</select>
 		</label>
@@ -224,9 +334,75 @@
 		{/if}
 		<label class="field">
 			<span>Name</span>
-			<input bind:value={label} required placeholder={kind === 'codex' ? 'ChatGPT' : 'Hermes on devbox'} />
+			<input
+				bind:value={label}
+				required
+				placeholder={kind === 'codex' ? 'ChatGPT' : named ? named.name : isOther ? 'My agent' : 'Hermes on devbox'}
+			/>
 		</label>
-		{#if kind === 'codex'}
+		{#if named}
+			<div class="codex" aria-live="polite">
+				{#if haveAgent}
+					<p>Mosspit already has a backend for {named.name}, and one is all it needs.</p>
+				{:else if agentState === 'checking'}
+					<p class="quiet">{lookingLine(named.name)}</p>
+				{:else if agentState === 'failed'}
+					<p class="failed" role="alert">{agentError}</p>
+				{:else if agentState === 'missing'}
+					<p>{notFoundLine(named.name)}</p>
+				{:else if agentStatus && agentState === 'signed_out'}
+					<p>{agentFoundLine(agentStatus, named.name)}</p>
+					<p><CodeText text={agentStatus.sign_in} /></p>
+				{:else if agentStatus && agentState === 'found'}
+					<p>{agentFoundLine(agentStatus, named.name)}</p>
+				{/if}
+			</div>
+			{#if !haveAgent && (agentState === 'missing' || agentPath !== '')}
+				<label class="field">
+					<span>Where {named.name} is</span>
+					<input
+						bind:value={agentPath}
+						placeholder="/usr/local/bin/{programOf(named)}"
+						spellcheck="false"
+						onchange={checkAgent}
+					/>
+				</label>
+			{/if}
+		{:else if isOther}
+			<label class="field">
+				<span>Command</span>
+				<input
+					bind:value={command}
+					required
+					placeholder={COMMAND_PLACEHOLDER}
+					spellcheck="false"
+					autocomplete="off"
+					aria-describedby="{id}-command-hint"
+					oninput={() => {
+						result = null;
+						agentStatus = null;
+						agentError = '';
+					}}
+				/>
+			</label>
+			<p class="note" id="{id}-command-hint">{COMMAND_HINT}</p>
+			{#if agentChecking || agentStatus || agentError}
+				<div class="codex" aria-live="polite">
+					{#if agentState === 'checking'}
+						<p class="quiet">{lookingLine(agentName)}</p>
+					{:else if agentState === 'failed'}
+						<p class="failed" role="alert">{agentError}</p>
+					{:else if agentState === 'missing'}
+						<p>Mosspit can't find that program. Check the command, then try again.</p>
+					{:else if agentStatus && agentState === 'signed_out'}
+						<p>{agentFoundLine(agentStatus, agentName)}</p>
+						<p><CodeText text={agentStatus.sign_in} /></p>
+					{:else if agentStatus && agentState === 'found'}
+						<p>{agentFoundLine(agentStatus, agentName)}</p>
+					{/if}
+				</div>
+			{/if}
+		{:else if kind === 'codex'}
 			<div class="codex" aria-live="polite">
 				{#if haveCodex}
 					<p>Mosspit already has a ChatGPT backend, and one is all it needs.</p>
@@ -287,7 +463,7 @@
 			<button
 				type="button"
 				class="btn"
-				disabled={busy !== null || (kind === 'codex' ? haveCodex || checking : !address.trim())}
+				disabled={busy !== null || testBlocked}
 				onclick={test}
 			>
 				{busy === 'test' ? 'Testing…' : 'Test'}
@@ -295,8 +471,8 @@
 			<button
 				type="submit"
 				class="btn"
-				class:primary={kind !== 'codex' || codexState === 'signed_in'}
-				disabled={busy !== null || (kind === 'codex' && (haveCodex || codexState === 'checking' || codexState === 'missing'))}
+				class:primary={savePrimary}
+				disabled={busy !== null || saveBlocked}
 				>{busy === 'save' ? 'Saving…' : 'Save'}</button
 			>
 		</div>

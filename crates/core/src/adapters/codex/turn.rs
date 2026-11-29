@@ -157,6 +157,7 @@ impl Mapper {
                     self.request(id, &method, &params);
                 }
             }
+            Inbound::Answered { .. } => {}
             Inbound::Closed { too_long } => {
                 let message = if too_long { TOO_LONG } else { DIED };
                 self.emit(BackendEvent::Error {

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::adapters::acp::{AgentBackendView, AgentSettings};
 use crate::adapters::codex::{CodexSettings, CodexStatus};
 use crate::attachment::Attachment;
 use crate::backend::{BackendKind, Capabilities};
@@ -51,6 +52,8 @@ pub struct BotView {
     pub steers: bool,
     /// Where a bot on Codex works and what it may do. None on other backends.
     pub codex: Option<CodexSettings>,
+    /// Where a bot on an agent works and the options it chose. None on other backends.
+    pub agent: Option<AgentSettings>,
     /// The Hermes bot it runs on, empty for the server's default agent.
     pub handle: String,
 }
@@ -299,6 +302,8 @@ pub struct BackendView {
     pub note_default: String,
     /// What Mosspit last found of Codex and the account, for a Codex backend.
     pub codex: Option<CodexStatus>,
+    /// The agent and what Mosspit last found of it, for an agent backend.
+    pub acp: Option<AgentBackendView>,
 }
 
 /// A whole conversation, sent when a session is opened.
@@ -426,7 +431,7 @@ pub enum ViewUpdate {
     },
     /// A trial's row changed. Trials are never in the bot list.
     Trial {
-        bot: BotView,
+        bot: Box<BotView>,
     },
     /// Every Hermes section, with Mosspit's own conversations in each.
     Hermes {

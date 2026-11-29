@@ -88,6 +88,9 @@
     "allow-codex-cancel-sign-in",
     "allow-codex-check",
     "allow-codex-models",
+    "allow-acp-status",
+    "allow-acp-check",
+    "allow-acp-options",
     "allow-choose-folder"
   ]
 }

@@ -103,6 +103,14 @@ pub enum BackendEvent {
     },
     /// The run read the oldest message it was sent while it ran. It is never stored.
     Read,
+    /// What the backend says the turn cost. It comes just before the turn's usage and is
+    /// never stored.
+    Charged {
+        micros: crate::cost::Micros,
+    },
+    /// The backend couldn't carry on the conversation's session, so it starts a new one
+    /// without the earlier messages.
+    StartedFresh,
 }
 
 fn no_attachments(attachments: &[Vec<Attachment>]) -> bool {

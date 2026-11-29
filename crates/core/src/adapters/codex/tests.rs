@@ -10,10 +10,10 @@ use futures_util::StreamExt;
 use serde_json::json;
 
 use super::memory::{Launches, MemoryLauncher, Peer};
-use super::settings::{FOLDER_MISSING, FOLDER_NOT_ABSOLUTE, NOT_A_FOLDER};
 use super::turn::{DIED, TOO_LONG};
 use super::*;
 use crate::adapters::http::MAX_LINE_BYTES;
+use crate::adapters::local::{FOLDER_MISSING, FOLDER_NOT_ABSOLUTE, NOT_A_FOLDER};
 use crate::event::{BackendEvent, EndReason, RequestKind, Usage};
 use crate::ids::ToolCallId;
 
@@ -1513,7 +1513,7 @@ async fn the_process_launcher_starts_a_program_with_the_fixed_arguments() {
     std::fs::write(&program, script).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let backend = CodexBackend::new(CodexConfig {
-        launcher: Arc::new(ProcessLauncher::new(program.to_str().unwrap())),
+        launcher: Arc::new(codex_launcher(program.to_str().unwrap())),
         call_timeout: Duration::from_secs(5),
         on_change: Arc::new(|| {}),
     });

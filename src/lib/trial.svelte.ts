@@ -1,7 +1,7 @@
 // The editor's scratch conversation: opened on the first send, closed by Start over or by leaving.
 
 import * as core from './core/api';
-import type { Answer, BotView, CodexSettings, SessionId, ViewUpdate } from './core/index';
+import type { AgentSettings, Answer, BotView, CodexSettings, SessionId, ViewUpdate } from './core/index';
 import { applyNumbered, type ThreadState } from './core/patches';
 import { toError } from './errors';
 
@@ -25,6 +25,8 @@ export interface TrialDraft {
 	instructions: string;
 	/** Where a trial on Codex works and what it may do. */
 	codex?: CodexSettings | null;
+	/** Where a trial on an agent works and the options it uses. */
+	agent?: AgentSettings | null;
 }
 
 export const trial = $state<Trial>({ id: null, row: null, thread: null, on: '', sending: false, error: '', last: null });
@@ -34,9 +36,16 @@ let generation = 0;
 const answering = new Set<string>();
 
 /** A key for what a trial runs on, to notice when the editor's choice changes. */
-export function runsOn(backend: string, model: string | null, codex: CodexSettings | null = null): string {
+export function runsOn(
+	backend: string,
+	model: string | null,
+	codex: CodexSettings | null = null,
+	agent: AgentSettings | null = null
+): string {
 	const place = codex ? `\n${codex.folder}\n${codex.access}\n${codex.effort}` : '';
-	return `${backend}\n${model ?? ''}${place}`;
+	const options = agent ? Object.entries(agent.options).sort(([a], [b]) => a.localeCompare(b)) : [];
+	const onAgent = agent ? `\n${agent.folder}\n${JSON.stringify(options)}` : '';
+	return `${backend}\n${model ?? ''}${place}${onAgent}`;
 }
 
 export function isTrial(session: SessionId): boolean {
@@ -71,7 +80,7 @@ export async function sendTrial(backend: string, model: string | null, draft: Tr
 			}
 			trial.id = view.bot.conversation;
 			trial.row = view.bot;
-			trial.on = runsOn(backend, model, draft.codex ?? null);
+			trial.on = runsOn(backend, model, draft.codex ?? null, draft.agent ?? null);
 			trial.thread = {
 				items: view.thread.items,
 				request: view.thread.request,

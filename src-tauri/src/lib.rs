@@ -1,3 +1,4 @@
+mod approve;
 mod commands;
 mod copied;
 mod engine;
@@ -184,6 +185,9 @@ pub fn run() {
             commands::codex_cancel_sign_in,
             commands::codex_check,
             commands::codex_models,
+            commands::acp_status,
+            commands::acp_check,
+            commands::acp_options,
             commands::choose_folder,
         ])
         .build(tauri::generate_context!());

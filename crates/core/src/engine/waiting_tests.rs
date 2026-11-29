@@ -972,6 +972,7 @@ async fn the_try_out_pane_still_refuses_a_message_while_busy() {
             label: "Fake".into(),
             base_url: format!("{}/v1", server.url()),
             key: None,
+            agent: String::new(),
         })
         .await
         .unwrap();
@@ -987,6 +988,7 @@ async fn the_try_out_pane_still_refuses_a_message_while_busy() {
         instructions: String::new(),
         model: None,
         codex: None,
+        agent: None,
     };
     rig.engine
         .trial_send(&session, draft(), "Go")

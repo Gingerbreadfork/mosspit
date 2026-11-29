@@ -368,6 +368,7 @@ async fn the_try_out_pane_takes_no_attachments() {
             label: "Fake".into(),
             base_url: format!("{}/v1", server.url()),
             key: None,
+            agent: String::new(),
         })
         .await
         .unwrap();

@@ -3,6 +3,7 @@
 //! One connection sits behind a mutex, so every call runs alone. Callers pass
 //! times in as Unix milliseconds; the store never reads the clock.
 
+use std::collections::BTreeMap;
 use std::num::TryFromIntError;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
@@ -13,6 +14,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::adapters::local::command::ApprovedCommand;
 use crate::attachment::Attachment;
 use crate::backend::{Answer, BackendKind, Capabilities};
 use crate::cost::{Cost, Price};
@@ -33,6 +35,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (9, SCHEMA_V9),
     (10, SCHEMA_V10),
     (11, SCHEMA_V11),
+    (12, SCHEMA_V12),
 ];
 
 const SCHEMA_V1: &str = "
@@ -281,6 +284,17 @@ ALTER TABLE bots ADD COLUMN access TEXT NOT NULL DEFAULT 'read';
 ALTER TABLE bots ADD COLUMN effort TEXT NOT NULL DEFAULT '';
 ";
 
+/// A backend's agent and the command the person allowed for it, and a bot's chosen agent
+/// options. A ChatGPT backend's own path for Codex was written by the person before such a
+/// command was asked for, so it is kept as allowed.
+const SCHEMA_V12: &str = "
+ALTER TABLE backends ADD COLUMN agent TEXT NOT NULL DEFAULT '';
+ALTER TABLE backends ADD COLUMN command TEXT;
+UPDATE backends SET command = json_object('program', base_url, 'args', json_array('app-server'))
+    WHERE kind = 'codex' AND base_url != '';
+ALTER TABLE bots ADD COLUMN options TEXT NOT NULL DEFAULT '{}';
+";
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("database error: {0}")]
@@ -323,6 +337,10 @@ pub struct BackendRecord {
     pub note_on: bool,
     /// The person's own note, or none for the default. Saving the backend leaves it as it is.
     pub note: Option<String>,
+    /// The named agent of an agent backend, or "other". Empty for any other kind.
+    pub agent: String,
+    /// The program and arguments the person typed and allowed, when there are any.
+    pub command: Option<ApprovedCommand>,
 }
 
 /// A bot's identity and which of its conversations is the current one.
@@ -351,6 +369,8 @@ pub struct BotRecord {
     pub access: String,
     /// A bot on Codex's thinking effort, empty for the model's default.
     pub effort: String,
+    /// A bot on an agent's chosen value for each of the agent's options, by option id.
+    pub options: BTreeMap<String, String>,
 }
 
 /// One conversation. A bot's conversation takes its identity from the bot; only a trial
@@ -551,14 +571,16 @@ impl Store {
             .map(serde_json::to_string)
             .transpose()?;
         self.conn().execute(
-            "INSERT INTO backends (id, kind, label, base_url, key_ref, capabilities)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO backends (id, kind, label, base_url, key_ref, capabilities, agent, command)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT (id) DO UPDATE SET
                 kind = excluded.kind,
                 label = excluded.label,
                 base_url = excluded.base_url,
                 key_ref = excluded.key_ref,
-                capabilities = excluded.capabilities",
+                capabilities = excluded.capabilities,
+                agent = excluded.agent,
+                command = excluded.command",
             params![
                 backend.id.as_str(),
                 enum_to_text(&backend.kind)?,
@@ -566,6 +588,8 @@ impl Store {
                 backend.base_url,
                 backend.key_ref,
                 capabilities,
+                backend.agent,
+                backend.command.as_ref().map(ApprovedCommand::stored),
             ],
         )?;
         Ok(())
@@ -575,7 +599,7 @@ impl Store {
     pub fn backends(&self) -> Result<Vec<BackendRecord>, StoreError> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, kind, label, base_url, key_ref, capabilities, note_on, note
+            "SELECT id, kind, label, base_url, key_ref, capabilities, note_on, note, agent, command
              FROM backends ORDER BY label, id",
         )?;
         let mut rows = stmt.query([])?;
@@ -1671,7 +1695,7 @@ fn set_place(
 }
 
 const BOT_COLUMNS: &str = "id, backend, name, model, density, role, instructions, look, current,
-    created_at_ms, handle, folder, access, effort";
+    created_at_ms, handle, folder, access, effort, options";
 
 fn insert_session(conn: &Connection, session: &SessionRecord) -> Result<(), StoreError> {
     conn.execute(
@@ -1732,8 +1756,8 @@ fn insert_session(conn: &Connection, session: &SessionRecord) -> Result<(), Stor
 fn insert_bot(conn: &Connection, bot: &BotRecord) -> Result<(), StoreError> {
     conn.execute(
         "INSERT INTO bots (id, backend, name, model, density, role, instructions, look,
-            current, created_at_ms, handle, folder, access, effort)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+            current, created_at_ms, handle, folder, access, effort, options)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
          ON CONFLICT (id) DO UPDATE SET
             name = excluded.name,
             model = excluded.model,
@@ -1744,7 +1768,8 @@ fn insert_bot(conn: &Connection, bot: &BotRecord) -> Result<(), StoreError> {
             handle = excluded.handle,
             folder = excluded.folder,
             access = excluded.access,
-            effort = excluded.effort",
+            effort = excluded.effort,
+            options = excluded.options",
         params![
             bot.id.as_str(),
             bot.backend.as_str(),
@@ -1760,6 +1785,7 @@ fn insert_bot(conn: &Connection, bot: &BotRecord) -> Result<(), StoreError> {
             bot.folder,
             bot.access,
             bot.effort,
+            serde_json::to_string(&bot.options)?,
         ],
     )
     .map_err(|e| missing_parent(e, format!("backend {}", bot.backend)))?;
@@ -1933,6 +1959,11 @@ fn backend_from_row(row: &Row) -> Result<BackendRecord, StoreError> {
         capabilities: optional_json_column(row, 5)?,
         note_on: row.get(6)?,
         note: row.get(7)?,
+        agent: row.get(8)?,
+        command: row
+            .get::<_, Option<String>>(9)?
+            .as_deref()
+            .and_then(ApprovedCommand::from_store),
     })
 }
 
@@ -1976,6 +2007,7 @@ fn bot_from_row(row: &Row) -> Result<BotRecord, StoreError> {
         folder: row.get(11)?,
         access: row.get(12)?,
         effort: row.get(13)?,
+        options: json_column(row, 14)?,
     })
 }
 

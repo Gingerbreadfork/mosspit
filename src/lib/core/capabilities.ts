@@ -1,12 +1,18 @@
 // Plain sentences for what a backend can do.
 
-import type { BackendKind, Capabilities } from './index';
+import type { BackendKind, BackendView, Capabilities } from './index';
 
 export const KIND_NAMES: Record<BackendKind, string> = {
 	hermes: 'Hermes Agent',
 	open_ai: 'OpenAI-compatible',
-	codex: 'ChatGPT subscription'
+	codex: 'ChatGPT subscription',
+	acp: 'Command-line agent'
 };
+
+/** What a backend is, in words. An agent backend goes by its agent's own name. */
+export function kindName(backend: Pick<BackendView, 'kind' | 'acp'>): string {
+	return backend.acp?.name || KIND_NAMES[backend.kind];
+}
 
 const TOOLS = {
 	on_server: "Tools run on the backend's machine.",
@@ -40,8 +46,21 @@ const USAGE = {
 	none: 'It reports no usage.'
 } as const;
 
-/** One sentence per capability, in a fixed order. A ChatGPT backend has its own words for asking and usage. */
-export function capabilitySentences(caps: Capabilities, kind?: BackendKind): string[] {
+/**
+ * One sentence per capability, in a fixed order. A ChatGPT backend and an agent backend have
+ * their own words for tools, asking and usage. `agent` is the agent's name.
+ */
+export function capabilitySentences(caps: Capabilities, kind?: BackendKind, agent = 'The agent'): string[] {
+	if (kind === 'acp') {
+		return [
+			caps.tools === 'none' ? TOOLS.none : 'Commands run on this computer.',
+			`${agent} decides for itself when to ask first, from its own settings, and Mosspit shows you every request it makes.`,
+			STOP[caps.stop],
+			REPLAY[caps.replay],
+			SESSIONS[caps.sessions],
+			caps.usage === 'tokens' ? `It reports token counts, and a price when ${agent} reports one.` : USAGE.none
+		];
+	}
 	const codex = kind === 'codex';
 	return [
 		TOOLS[caps.tools],

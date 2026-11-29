@@ -51,6 +51,22 @@ What that means for this conversation, which replaces any assumption that the di
 - Mosspit can send a bot a message on a schedule, in its Schedules section, where each run is its own conversation.
 - Today is {date} where the person is.";
 
+// An agent decides for itself when to ask first, so nothing here promises that it will.
+const AGENT_NOTE: &str = "You are running in Mosspit, a desktop app where one person keeps several AI bots and talks to each in its own conversation. Mosspit starts you as an agent over the Agent Client Protocol.
+
+What that means for this conversation, which replaces any assumption that the display is a terminal:
+- Your replies are rendered as Markdown, so use it where it helps. Headings, lists, tables, task lists, links and fenced code with syntax highlighting all render. An image in a reply appears as a link, and HTML and maths notation appear as plain text.
+- The commands you run and the files you change are on the person's own computer, in your working folder. The person sees each command, its output and each change as it happens.
+- Any request you make for permission is shown to the person, who answers it. Your own settings decide when you ask.
+- The person can attach images and text files. A text file arrives inside their message as \"Attached file: \" and its name, then its contents in a code fence.
+- A message the person sends while you work reaches you once your reply is done.
+- Mosspit can notify the person on their desktop when you finish or need an answer, so they may be away while you work.
+- Today is {date} where the person is.";
+
+/// What heads the text Mosspit adds to an agent's prompt, so the agent never takes it for
+/// the person's own words.
+pub const FROM_MOSSPIT: &str = "[Sent by Mosspit, the app the person uses to talk to you, on their behalf. This is not a message from the person. Their message follows separately.]";
+
 const INSTRUCTIONS: &str =
     "Instructions from the person. They come first where they differ from anything above:";
 
@@ -75,7 +91,14 @@ pub fn default_note(kind: BackendKind) -> &'static str {
         BackendKind::OpenAi => CHAT_NOTE,
         BackendKind::Hermes => HERMES_NOTE,
         BackendKind::Codex => CODEX_NOTE,
+        BackendKind::Acp => AGENT_NOTE,
     }
+}
+
+/// The text Mosspit sends ahead of a turn as an agent receives it: in the prompt itself,
+/// marked as Mosspit's.
+pub fn for_agent(text: &str) -> String {
+    format!("{FROM_MOSSPIT}\n\n{text}")
 }
 
 /// A note as it is kept: trimmed, and `None` when it is the default for the kind. Refused

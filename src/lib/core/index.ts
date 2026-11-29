@@ -1,6 +1,12 @@
 // The types the core sends and accepts, generated from Rust by `pnpm types`.
 
 export type { AbilitiesView } from './bindings/AbilitiesView';
+export type { AcpStatus } from './bindings/AcpStatus';
+export type { AgentBackendView } from './bindings/AgentBackendView';
+export type { AgentChoice } from './bindings/AgentChoice';
+export type { AgentOption } from './bindings/AgentOption';
+export type { AgentSettings } from './bindings/AgentSettings';
+export type { AgentView } from './bindings/AgentView';
 export type { Answer } from './bindings/Answer';
 export type { AppInfo } from './bindings/AppInfo';
 export type { Access } from './bindings/Access';
@@ -79,6 +85,7 @@ export type { TimeOfDay } from './bindings/TimeOfDay';
 export type { Tone } from './bindings/Tone';
 export type { ToolCallId } from './bindings/ToolCallId';
 export type { ToolCallView } from './bindings/ToolCallView';
+export type { TypedCommand } from './bindings/TypedCommand';
 export type { ToolStatus } from './bindings/ToolStatus';
 export type { ToolSupport } from './bindings/ToolSupport';
 export type { ToolsetView } from './bindings/ToolsetView';

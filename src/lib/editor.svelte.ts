@@ -1,8 +1,19 @@
 // The bot editor's draft: identity, backend and model, and how it compares with what is saved.
 
-import { app, editBot, getIdentity, loadCodexModels, loadModels, newBot } from './app.svelte';
+import { chosenModel, chosenOptions, sameOptions } from './agents';
+import { app, editBot, getIdentity, loadAgentOptions, loadCodexModels, loadModels, newBot } from './app.svelte';
 import { effortFor } from './codex';
-import type { Access, BotId, BotView, CodexModel, CodexSettings, CommandError, InterviewDraft } from './core/index';
+import type {
+	Access,
+	AgentOption,
+	AgentSettings,
+	BotId,
+	BotView,
+	CodexModel,
+	CodexSettings,
+	CommandError,
+	InterviewDraft
+} from './core/index';
 import { formatLook, type Colour, type Top } from './critter/look';
 import { EXAMPLES, freshLook, identityChanged, newDraftHasWork, unusedName, type SavedIdentity } from './identity';
 import { putBack, useDraft, type Replaced } from './interview';
@@ -37,12 +48,22 @@ export class BotDraft {
 	modelError = $state('');
 	/** The models a ChatGPT backend offers, with their names and efforts. */
 	codexModels = $state<CodexModel[]>([]);
-	/** Where a bot on Codex works, empty for its own folder. */
+	/** Where a bot on Codex or an agent works, empty for its own folder. */
 	folder = $state('');
 	access = $state<Access>('read');
 	effort = $state('');
 	/** What is saved of the bot's place on Codex, when editing. */
 	savedCodex = $state<CodexSettings | null>(null);
+	/** The options an agent backend offers its sessions. */
+	agentOptions = $state<AgentOption[]>([]);
+	loadingOptions = $state(false);
+	optionsError = $state('');
+	/** The value chosen for each of the agent's options by id, empty for the agent's own default. */
+	chosen = $state<Record<string, string>>({});
+	/** The backend `agentOptions` and `chosen` belong to. */
+	private optionsFor = '';
+	/** What is saved of the bot's settings on an agent, when editing. */
+	savedAgent = $state<AgentSettings | null>(null);
 
 	/** False while an edited bot's identity is loading. */
 	ready = $state(true);
@@ -51,9 +72,26 @@ export class BotDraft {
 	backend = $derived(app.backends.find((b) => b.id === this.backendId));
 	/** The agents the backend's Hermes section lists, the default first. Empty for a chat backend. */
 	agents = $derived(app.hermes.find((s) => s.backend === this.backendId)?.agents ?? []);
-	/** Hermes picks its own model, so there is nothing to choose. */
-	needsModel = $derived(this.backend !== undefined && this.backend.kind !== 'hermes');
+	/** Hermes picks its own model, and an agent offers its model among its options. */
+	needsModel = $derived(this.backend !== undefined && this.backend.kind !== 'hermes' && this.backend.kind !== 'acp');
 	isCodex = $derived(this.backend?.kind === 'codex');
+	isAgent = $derived(this.backend?.kind === 'acp');
+	/** The agent's own name, for a bot on an agent. */
+	agentName = $derived(this.backend?.acp?.name || 'The agent');
+	agentSettings = $derived<AgentSettings>({ folder: this.folder, options: chosenOptions(this.chosen) });
+	/** Whether the folder or options on an agent differ from what is saved. */
+	agentChanged = $derived(
+		this.isAgent &&
+			this.savedAgent !== null &&
+			(this.folder !== this.savedAgent.folder || !sameOptions(this.chosen, this.savedAgent.options))
+	);
+	/** The model a bot sends: the one chosen, or on an agent the value of its model option. */
+	sentModel = $derived.by(() => {
+		if (this.needsModel) return this.model;
+		if (!this.isAgent) return null;
+		// Options that couldn't be read leave the model as it was.
+		return this.agentOptions.length > 0 ? chosenModel(this.agentOptions, this.chosen) : this.model || null;
+	});
 	codexModel = $derived(this.codexModels.find((m) => m.id === this.model));
 	codexSettings = $derived<CodexSettings>({ folder: this.folder, access: this.access, effort: this.effort });
 	/** Whether what the bot may do on Codex differs from what is saved. */
@@ -70,6 +108,7 @@ export class BotDraft {
 		this.saved !== null &&
 			(this.handle !== this.savedHandle ||
 				this.codexChanged ||
+				this.agentChanged ||
 				identityChanged(
 					this.saved,
 					{ name: this.name, role: this.role, instructions: this.instructions, look: this.look, model: this.model },
@@ -108,6 +147,12 @@ export class BotDraft {
 			this.effort = bot.codex.effort;
 			this.savedCodex = { ...bot.codex };
 		}
+		if (bot.agent) {
+			this.folder = bot.agent.folder;
+			this.chosen = { ...bot.agent.options };
+			this.savedAgent = { folder: bot.agent.folder, options: { ...bot.agent.options } };
+			this.optionsFor = bot.backend;
+		}
 		this.ready = false;
 		this.load(bot.id);
 		this.fillModels();
@@ -138,6 +183,10 @@ export class BotDraft {
 			this.handle = '';
 		}
 		this.loadingModels = false;
+		if (this.isAgent) {
+			await this.fillOptions();
+			return;
+		}
 		if (!this.needsModel) return;
 		this.loadingModels = true;
 		try {
@@ -157,6 +206,29 @@ export class BotDraft {
 			this.modelError = editing ? `The models couldn't be loaded: ${message} You can still rename the bot.` : message;
 		} finally {
 			if (id === this.backendId) this.loadingModels = false;
+		}
+	}
+
+	/** Reads what the agent offers. A slower earlier answer is dropped. */
+	private async fillOptions() {
+		const id = this.backendId;
+		if (this.optionsFor !== id) {
+			this.chosen = {};
+			this.agentOptions = [];
+			this.optionsFor = id;
+		}
+		this.optionsError = '';
+		this.loadingOptions = true;
+		try {
+			const options = await loadAgentOptions(id);
+			if (id !== this.backendId) return;
+			this.agentOptions = options;
+		} catch (e) {
+			if (id !== this.backendId) return;
+			this.agentOptions = [];
+			this.optionsError = (e as CommandError).message;
+		} finally {
+			if (id === this.backendId) this.loadingOptions = false;
 		}
 	}
 
@@ -228,12 +300,14 @@ export class BotDraft {
 
 	/** Creates or saves the bot. Throws a `CommandError`. */
 	async save() {
-		const model = this.needsModel ? this.model : null;
+		const model = this.sentModel;
 		const identity = { role: this.role, instructions: this.instructions, look: this.face };
 		const codex = this.isCodex ? { ...this.codexSettings } : null;
-		if (this.mode === 'new') await newBot(this.backendId, this.handle, this.name, model, identity, codex);
-		else if (this.bot) await editBot(this.bot, this.handle, this.name, model, identity, codex);
+		const agent = this.isAgent ? { folder: this.folder, options: { ...this.agentSettings.options } } : null;
+		if (this.mode === 'new') await newBot(this.backendId, this.handle, this.name, model, identity, codex, agent);
+		else if (this.bot) await editBot(this.bot, this.handle, this.name, model, identity, codex, agent);
 		this.savedHandle = this.handle;
 		if (codex) this.savedCodex = codex;
+		if (agent) this.savedAgent = agent;
 	}
 }

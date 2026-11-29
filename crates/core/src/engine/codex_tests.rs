@@ -43,6 +43,7 @@ fn rig_on(store: Store, folders: tempfile::TempDir) -> Rig {
             folders: folders.path().to_path_buf(),
             launcher: Arc::new(move |_| starts.clone() as Arc<dyn Launcher>),
         },
+        acp: crate::engine::AcpSetup::off(),
     })
     .unwrap();
     Rig {
@@ -86,6 +87,7 @@ impl Rig {
                     label: "ChatGPT".into(),
                     base_url: String::new(),
                     key: None,
+                    agent: String::new(),
                 })
                 .await
         });
@@ -106,6 +108,7 @@ impl Rig {
                 instructions: "Be brief.".into(),
                 look: String::new(),
                 codex: Some(settings),
+                agent: None,
             })
             .unwrap()
     }
@@ -636,6 +639,7 @@ async fn a_bots_folder_must_exist_and_be_a_folder() {
                 access: Access::Read,
                 effort: String::new(),
             }),
+            agent: None,
         });
         assert!(
             matches!(refused, Err(EngineError::Invalid(_))),
@@ -676,6 +680,7 @@ async fn a_second_chatgpt_backend_is_refused() {
             label: "Another".into(),
             base_url: String::new(),
             key: None,
+            agent: String::new(),
         })
         .await;
     assert!(
@@ -696,6 +701,7 @@ async fn a_backend_is_not_saved_when_codex_cannot_be_found() {
             label: "ChatGPT".into(),
             base_url: String::new(),
             key: None,
+            agent: String::new(),
         })
         .await;
     assert!(
@@ -800,6 +806,7 @@ async fn a_trial_runs_in_a_thread_codex_does_not_keep() {
                 instructions: String::new(),
                 model: None,
                 codex: None,
+                agent: None,
             },
             "Hello.",
         )

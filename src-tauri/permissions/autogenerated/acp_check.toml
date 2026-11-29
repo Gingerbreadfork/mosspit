@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-acp-check"
+description = "Enables the acp_check command without any pre-configured scope."
+commands.allow = ["acp_check"]
+
+[[permission]]
+identifier = "deny-acp-check"
+description = "Denies the acp_check command without any pre-configured scope."
+commands.deny = ["acp_check"]

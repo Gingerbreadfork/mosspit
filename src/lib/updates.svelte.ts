@@ -2,7 +2,7 @@
 
 import { app, toError } from './app.svelte';
 import * as core from './core/api';
-import type { UpdateNote, UpdateSettings } from './core/index';
+import type { AgentView, UpdateNote, UpdateSettings } from './core/index';
 import { checkForUpdate, relaunch, updateError, type FoundUpdate } from './core/updates';
 import { isRefusal } from './problems';
 import {
@@ -27,8 +27,10 @@ export const updates = $state({
 	version: '',
 	/** False under Flatpak and on mobile, where a store updates the app. */
 	selfUpdates: false,
-	/** False under Flatpak, whose sandbox can't start Codex. */
+	/** False under Flatpak, whose sandbox can't start Codex or any other agent. */
 	codex: true,
+	/** The command-line agents Mosspit knows by name. */
+	agents: [] as AgentView[],
 	settings: { check: true, install: false } as UpdateSettings,
 	/** Why the settings could not be saved. */
 	settingsError: '',
@@ -83,6 +85,7 @@ export async function startUpdates() {
 		updates.version = info.version;
 		updates.selfUpdates = info.self_updates;
 		updates.codex = info.codex;
+		updates.agents = info.agents;
 	} catch {
 		return;
 	}

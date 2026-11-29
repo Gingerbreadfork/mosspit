@@ -66,7 +66,12 @@
 
 	// A trial runs on what was chosen when it opened, so a new choice starts it over.
 	$effect(() => {
-		const on = runsOn(draft.backendId, draft.needsModel ? draft.model : null, draft.isCodex ? draft.codexSettings : null);
+		const on = runsOn(
+			draft.backendId,
+			draft.sentModel,
+			draft.isCodex ? draft.codexSettings : null,
+			draft.isAgent ? draft.agentSettings : null
+		);
 		if (trial.id && trial.on !== on) untrack(resetTrial);
 	});
 

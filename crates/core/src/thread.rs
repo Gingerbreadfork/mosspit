@@ -12,6 +12,9 @@ use crate::ids::{RequestId, ToolCallId};
 use crate::reveal::reveal;
 use crate::store::StoredEvent;
 
+/// The note where an agent that couldn't carry on its session starts a new one.
+pub const FRESH: &str = "The agent couldn't carry on its earlier session, so it starts fresh from here without the messages above.";
+
 /// One row of a conversation, ready to draw.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -327,6 +330,9 @@ impl ThreadBuilder {
             BackendEvent::Gap => {
                 self.note(&mut out, id, at_ms, Tone::Quiet, "Some events were missed.");
             }
+            BackendEvent::StartedFresh => {
+                self.note(&mut out, id, at_ms, Tone::Quiet, FRESH);
+            }
             BackendEvent::IdentityChanged { role, instructions } => {
                 if let Some(text) = identity_note(role.as_deref(), *instructions) {
                     self.note(&mut out, id, at_ms, Tone::Quiet, &text);
@@ -340,7 +346,7 @@ impl ThreadBuilder {
             } => {
                 self.interjected(&mut out, &id, at_ms, texts, attachments, *cut);
             }
-            BackendEvent::Settled { .. } | BackendEvent::Read => {}
+            BackendEvent::Settled { .. } | BackendEvent::Read | BackendEvent::Charged { .. } => {}
             BackendEvent::Continued => {
                 self.continued = true;
                 self.end_turn(&mut out);
@@ -388,6 +394,7 @@ impl ThreadBuilder {
             | BackendEvent::RequestOpened { .. }
             | BackendEvent::RequestClosed { .. }
             | BackendEvent::Usage(_)
+            | BackendEvent::StartedFresh
             | BackendEvent::Gap => turn.accepted = true,
             BackendEvent::TurnEnded { reason } => {
                 turn.accepted = true;
@@ -411,6 +418,7 @@ impl ThreadBuilder {
             | BackendEvent::Interjected { .. }
             | BackendEvent::Settled { .. }
             | BackendEvent::Read
+            | BackendEvent::Charged { .. }
             | BackendEvent::Continued => {}
         }
     }

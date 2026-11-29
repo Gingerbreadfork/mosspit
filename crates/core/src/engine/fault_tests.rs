@@ -59,6 +59,7 @@ fn rig_on(store: Store, timing: Timing) -> Rig {
         keepalive_timeout: timing.idle,
         interview_timeout: Duration::from_secs(5),
         codex: crate::engine::CodexSetup::off(),
+        acp: crate::engine::AcpSetup::off(),
     })
     .unwrap();
     Rig { engine, sink, keys }
@@ -86,6 +87,7 @@ impl Rig {
                 label: "Fake".into(),
                 base_url,
                 key: Some(Secret::new(KEY)),
+                agent: String::new(),
             })
             .await
             .unwrap();
@@ -100,6 +102,7 @@ impl Rig {
                 instructions: String::new(),
                 look: String::new(),
                 codex: None,
+                agent: None,
             })
             .unwrap()
             .conversation

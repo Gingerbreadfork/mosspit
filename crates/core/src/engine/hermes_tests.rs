@@ -21,6 +21,7 @@ impl Rig {
                 label: "Home".into(),
                 base_url: server.url(),
                 key: Some(Secret::new(KEY)),
+                agent: String::new(),
             })
             .await
             .unwrap()
@@ -519,6 +520,7 @@ async fn one_of_the_person_s_bots_runs_on_a_hermes_bot() {
             instructions: String::new(),
             look: String::new(),
             codex: None,
+            agent: None,
         })
         .unwrap_err();
     assert_eq!(
@@ -539,6 +541,7 @@ async fn one_of_the_person_s_bots_runs_on_a_hermes_bot() {
             instructions: String::new(),
             look: String::new(),
             codex: None,
+            agent: None,
         })
         .unwrap();
     assert_eq!(bot.handle, "researcher");
@@ -568,6 +571,7 @@ async fn one_of_the_person_s_bots_runs_on_a_hermes_bot() {
         instructions: String::new(),
         look: String::new(),
         codex: None,
+        agent: None,
     };
     let moved = rig.engine.edit_bot(&bot.id, edit("")).unwrap();
     assert_eq!(moved.handle, "");
@@ -785,6 +789,7 @@ async fn a_server_that_can_t_be_reached_says_so_and_the_section_still_draws() {
             label: "Away".into(),
             base_url: format!("http://127.0.0.1:{port}"),
             key: None,
+            agent: String::new(),
         })
         .await
         .unwrap()
@@ -935,6 +940,7 @@ async fn a_hermes_bot_with_its_own_key_is_added_only_with_that_key() {
             instructions: String::new(),
             look: String::new(),
             codex: None,
+            agent: None,
         })
         .unwrap();
     hermes_run(&server, "run_f", "On it");
@@ -1198,6 +1204,7 @@ mod abilities {
                 label: "Away".into(),
                 base_url: format!("http://127.0.0.1:{port}"),
                 key: None,
+                agent: String::new(),
             })
             .await
             .unwrap()
