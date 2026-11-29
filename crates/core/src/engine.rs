@@ -11,6 +11,7 @@ use jiff::tz::TimeZone;
 use tokio_util::sync::CancellationToken;
 
 use crate::adapters::acp::{AcpBackend, AgentBackendView, AgentSettings};
+use crate::adapters::claude::{ClaudeBackend, ClaudeStatus};
 use crate::adapters::codex::{CodexBackend, CodexRun, CodexSettings, CodexStatus};
 use crate::adapters::hermes::{HermesBackend, HermesConfig, SessionSummary};
 use crate::adapters::local::command::ApprovedCommand;
@@ -56,6 +57,7 @@ const NO_REPLY: &str = "The backend ended the turn without a reply.";
 const CUT_SHORT: &str = "This turn was cut short because Mosspit closed while the bot was working.";
 const HERMES_KEEPS: &str = "Hermes keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
 const CODEX_KEEPS: &str = "Codex keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
+const CLAUDE_KEEPS: &str = "Claude Code keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
 const AGENT_KEEPS: &str = "The agent keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
 /// The usage name for an agent's turn on the model the agent chose.
 pub const AGENT_PRICE_KEY: &str = "agent";
@@ -65,6 +67,8 @@ pub const INTERVIEW_USAGE: &str = "interview";
 pub const HERMES_PRICE_KEY: &str = "hermes-agent";
 /// The usage name for a Codex turn on the model Codex chose.
 pub const CODEX_PRICE_KEY: &str = "codex";
+/// The usage name for a Claude Code turn on the model Claude Code chose.
+pub const CLAUDE_PRICE_KEY: &str = "claude-code";
 const TRIAL_ATTACHMENTS: &str = "Attachments can't be added while trying out a bot.";
 const JOINED_EDIT: &str = "This turn started from more than one message, so it can't be edited. Send a new message instead.";
 
@@ -101,6 +105,8 @@ pub struct EngineConfig {
     pub codex: CodexSetup,
     /// How agents are started.
     pub acp: AcpSetup,
+    /// How Claude Code is started.
+    pub claude: ClaudeSetup,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -247,8 +253,14 @@ struct Inner {
     /// The Codex adapter the Backends dialog checks before a backend is saved, with the
     /// path it was given.
     setup_codex: tokio::sync::Mutex<Option<(String, Arc<CodexBackend>)>>,
-    /// What each trial on Codex may do, from the draft it was last sent with.
+    /// What each trial on Codex or Claude Code may do, from the draft it was last sent with.
     trial_codex: Mutex<HashMap<SessionId, CodexSettings>>,
+    claude_setup: ClaudeSetup,
+    /// The adapter of each Claude Code backend, for the calls only Claude Code has.
+    claude: Mutex<HashMap<BackendId, Arc<ClaudeBackend>>>,
+    /// The adapter the Backends dialog checks before a backend is saved, with the path it
+    /// was given.
+    setup_claude: tokio::sync::Mutex<Option<(String, Arc<ClaudeBackend>)>>,
     acp_setup: AcpSetup,
     /// The adapter of each agent backend, for the calls only agents have.
     acp: Mutex<HashMap<BackendId, Arc<AcpBackend>>>,
@@ -442,6 +454,9 @@ impl Engine {
                 codex: Mutex::new(HashMap::new()),
                 setup_codex: tokio::sync::Mutex::new(None),
                 trial_codex: Mutex::new(HashMap::new()),
+                claude_setup: config.claude,
+                claude: Mutex::new(HashMap::new()),
+                setup_claude: tokio::sync::Mutex::new(None),
                 acp_setup: config.acp,
                 acp: Mutex::new(HashMap::new()),
                 setup_acp: tokio::sync::Mutex::new(None),
@@ -502,6 +517,11 @@ impl Engine {
                 Ok((codex, _)) => codex.probe().await.map_err(EngineError::from),
                 Err(error) => Err(error),
             }
+        } else if kind == BackendKind::ClaudeCode {
+            match self.setup_claude(base_url).await {
+                Ok((claude, _)) => claude.probe().await.map_err(EngineError::from),
+                Err(error) => Err(error),
+            }
         } else if kind == BackendKind::Acp {
             Err(EngineError::Invalid(
                 "An agent is checked with its own status, not a test.".into(),
@@ -530,6 +550,9 @@ impl Engine {
         }
         if new.kind == BackendKind::Codex {
             return self.add_codex(label, &new.base_url).await;
+        }
+        if new.kind == BackendKind::ClaudeCode {
+            return self.add_claude(label, &new.base_url).await;
         }
         if new.kind == BackendKind::Acp {
             return self.add_acp(label, &new.agent, &new.base_url).await;
@@ -627,6 +650,7 @@ impl Engine {
             codex.shutdown().await;
         }
         self.forget_acp(id).await;
+        self.forget_claude(id).await;
         log::backend_removed(id, record.kind);
         if let Some(name) = record.key_ref {
             self.with_keys(move |keys| keys.delete(&name)).await?;
@@ -700,7 +724,7 @@ impl Engine {
             effort: String::new(),
             options: std::collections::BTreeMap::new(),
         };
-        if kind == BackendKind::Codex {
+        if matches!(kind, BackendKind::Codex | BackendKind::ClaudeCode) {
             self.set_codex_settings(&mut bot, new.codex.unwrap_or_default())?;
         }
         if kind == BackendKind::Acp {
@@ -736,7 +760,7 @@ impl Engine {
             }
             bot.model = Some(model.to_owned());
         }
-        if backend.kind == BackendKind::Codex {
+        if matches!(backend.kind, BackendKind::Codex | BackendKind::ClaudeCode) {
             let model = edit.model.as_deref().map(str::trim).unwrap_or_default();
             bot.model = (!model.is_empty()).then(|| model.to_owned());
             if let Some(settings) = edit.codex {
@@ -1680,7 +1704,7 @@ impl Engine {
         record.role = role;
         record.instructions = instructions;
         self.inner.store.edit_session(&record)?;
-        if kind == BackendKind::Codex {
+        if matches!(kind, BackendKind::Codex | BackendKind::ClaudeCode) {
             let settings = draft.codex.unwrap_or_default();
             self.check_codex_settings(&settings)?;
             lock(&self.inner.trial_codex).insert(trial.clone(), settings);
@@ -1819,16 +1843,19 @@ impl Engine {
         };
 
         let model = model.as_deref();
-        let reply = self
-            .ask(&backend, kind, model, system, &user, &call.cancel)
-            .await?;
+        let claude = self.interviewing_claude(&context.backend)?;
+        let asker = Asker {
+            backend: &backend,
+            claude: claude.as_ref(),
+            kind,
+            model,
+        };
+        let reply = self.ask(&asker, system, &user, &call.cancel).await?;
         if let Some(read) = read(&reply) {
             return Ok(read);
         }
         let again = interview::retry_text(&user);
-        let reply = self
-            .ask(&backend, kind, model, system, &again, &call.cancel)
-            .await?;
+        let reply = self.ask(&asker, system, &again, &call.cancel).await?;
         read(&reply).ok_or(EngineError::Unreadable)
     }
 
@@ -1836,15 +1863,19 @@ impl Engine {
     /// time limit or when cancelled, and asks the backend to stop the turn when it does.
     async fn ask(
         &self,
-        backend: &Arc<dyn Backend>,
-        kind: BackendKind,
-        model: Option<&str>,
+        asker: &Asker<'_>,
         system: &str,
         user: &str,
         cancel: &CancellationToken,
     ) -> Result<String, EngineError> {
+        let Asker {
+            backend,
+            kind,
+            model,
+            ..
+        } = *asker;
         let codex = match kind {
-            BackendKind::Codex => Some(self.scratch_run("interview")?),
+            BackendKind::Codex | BackendKind::ClaudeCode => Some(self.scratch_run("interview")?),
             _ => None,
         };
         let agent = match kind {
@@ -1865,7 +1896,7 @@ impl Engine {
         };
         let started = Mutex::new(None);
         let usage_key = TurnId::new(self.fresh_id("i"));
-        let reply = self.ask_turn(backend, request, &started, kind, model, &usage_key);
+        let reply = self.ask_turn(asker, request, &started, &usage_key);
         tokio::pin!(reply);
         let failure = tokio::select! {
             biased;
@@ -1884,21 +1915,30 @@ impl Engine {
     /// Submits the turn and reads it to the end, refusing anything the backend asks.
     async fn ask_turn(
         &self,
-        backend: &Arc<dyn Backend>,
+        asker: &Asker<'_>,
         request: TurnRequest,
         started: &Mutex<Option<TurnId>>,
-        kind: BackendKind,
-        model: Option<&str>,
         usage_key: &TurnId,
     ) -> Result<String, EngineError> {
-        let mut turn = backend.submit(request).await?;
+        let Asker {
+            backend,
+            claude,
+            kind,
+            model,
+        } = *asker;
+        // Claude Code runs an interview reading only, and refuses every request itself.
+        let mut turn = match claude {
+            Some(claude) => claude.submit_with(request, true).await?,
+            None => backend.submit(request).await?,
+        };
         *lock(started) = Some(turn.id.clone());
         let mut text = String::new();
         while let Some(item) = turn.events.next().await {
             match item?.event {
                 BackendEvent::Text { delta } => text.push_str(&delta),
                 BackendEvent::Usage(usage) => {
-                    self.record_interview_usage(usage_key, kind, model, &usage)?;
+                    let cost = claude.map(|claude| claude.cost(&turn.id).unwrap_or(Cost::Unknown));
+                    self.record_interview_usage(usage_key, kind, model, &usage, cost)?;
                 }
                 // An interview must never act. If the refusal fails, the time limit ends the call.
                 BackendEvent::RequestOpened { id, .. } => {
@@ -1919,19 +1959,22 @@ impl Engine {
         Err(BackendError::Dropped.into())
     }
 
-    /// Keeps an interview call's usage with no bot, so it counts in the spend.
+    /// Keeps an interview call's usage with no bot, so it counts in the spend. `reported` is
+    /// the cost the backend gave for the call, when it gives one.
     fn record_interview_usage(
         &self,
         turn: &TurnId,
         kind: BackendKind,
         model: Option<&str>,
         usage: &Usage,
+        reported: Option<Cost>,
     ) -> Result<(), EngineError> {
         let model = price_key(model.map(str::to_owned), kind);
-        let cost = match &model {
+        let cost = match (&model, reported) {
+            (_, Some(reported)) => reported,
             _ if matches!(kind, BackendKind::Codex | BackendKind::Acp) => Cost::Subscription,
-            Some(model) => lock(&self.inner.prices).cost(model, usage),
-            None => Cost::Unknown,
+            (Some(model), None) => lock(&self.inner.prices).cost(model, usage),
+            (None, None) => Cost::Unknown,
         };
         let session = SessionId::new(INTERVIEW_USAGE);
         self.inner.store.record_kept_usage(&UsageRecord {
@@ -2617,6 +2660,10 @@ impl Engine {
                         None => Cost::Subscription,
                     },
                     _ if kind == BackendKind::Codex => Cost::Subscription,
+                    // Claude Code says whether the plan covers the turn or what it cost.
+                    _ if kind == BackendKind::ClaudeCode => {
+                        self.claude_cost(&record.backend, turn.as_ref())
+                    }
                     Some(model) => lock(&self.inner.prices).cost(model, usage),
                     None => Cost::Unknown,
                 };
@@ -3386,6 +3433,11 @@ impl Engine {
             let mut backends = lock(&self.inner.backends);
             return Ok(backends.entry(key).or_insert(agent).clone());
         }
+        if record.kind == BackendKind::ClaudeCode {
+            let claude: Arc<dyn Backend> = self.claude_backend(&record);
+            let mut backends = lock(&self.inner.backends);
+            return Ok(backends.entry(key).or_insert(claude).clone());
+        }
         // A Hermes bot with a key of its own is sent that key, and the server's otherwise.
         let own = match handle {
             "" => None,
@@ -3652,6 +3704,16 @@ impl Engine {
     }
 }
 
+/// What one interview call goes through.
+#[derive(Clone, Copy)]
+struct Asker<'a> {
+    backend: &'a Arc<dyn Backend>,
+    /// The same adapter when it is Claude Code's, which runs an interview its own way.
+    claude: Option<&'a Arc<ClaudeBackend>>,
+    kind: BackendKind,
+    model: Option<&'a str>,
+}
+
 /// Removes an interview call from the list when it ends, unless a newer call took its id.
 struct Registered<'a> {
     engine: &'a Engine,
@@ -3685,7 +3747,10 @@ struct LiveView {
 
 /// Whether a backend of this kind is taken to steer until it has said otherwise.
 fn steers_by_default(kind: BackendKind) -> bool {
-    matches!(kind, BackendKind::Hermes | BackendKind::Codex)
+    matches!(
+        kind,
+        BackendKind::Hermes | BackendKind::Codex | BackendKind::ClaudeCode
+    )
 }
 
 /// A row's live parts. Until a Hermes backend has said otherwise, it is taken to steer.
@@ -3805,6 +3870,15 @@ fn redo_plan(
             fresh_session: false,
         }),
         (BackendKind::Codex, _) => Err(EngineError::Invalid(CODEX_KEEPS.into())),
+        // So does Claude Code with its session.
+        (BackendKind::ClaudeCode, _) if !turn.accepted => replace(false),
+        (BackendKind::ClaudeCode, _) if first => replace(true),
+        (BackendKind::ClaudeCode, TurnOutcome::Failed) if !edit => Ok(Redo {
+            take_back: None,
+            first,
+            fresh_session: false,
+        }),
+        (BackendKind::ClaudeCode, _) => Err(EngineError::Invalid(CLAUDE_KEEPS.into())),
         // An agent keeps its own record of the session, so it follows the same rules.
         (BackendKind::Acp, _) if !turn.accepted => replace(false),
         (BackendKind::Acp, _) if first => replace(true),
@@ -3870,11 +3944,13 @@ fn bot_view(
         model: bot.model,
         role: bot.role,
         steers: live.steers,
-        codex: (live.kind == BackendKind::Codex).then(|| CodexSettings {
-            folder: bot.folder.clone(),
-            access: crate::adapters::codex::Access::parse(&bot.access)
-                .unwrap_or(crate::adapters::codex::Access::Read),
-            effort: bot.effort.clone(),
+        codex: matches!(live.kind, BackendKind::Codex | BackendKind::ClaudeCode).then(|| {
+            CodexSettings {
+                folder: bot.folder.clone(),
+                access: crate::adapters::codex::Access::parse(&bot.access)
+                    .unwrap_or(crate::adapters::codex::Access::Read),
+                effort: bot.effort.clone(),
+            }
         }),
         agent: (live.kind == BackendKind::Acp).then(|| AgentSettings {
             folder: bot.folder.clone(),
@@ -3912,8 +3988,8 @@ fn trial_model(
 ) -> Result<Option<String>, EngineError> {
     match kind {
         BackendKind::Hermes => Ok(None),
-        // Codex and the agents run their own default model when none is chosen.
-        BackendKind::Codex | BackendKind::Acp => Ok(given
+        // Codex, Claude Code and the agents run their own default model when none is chosen.
+        BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => Ok(given
             .map(str::trim)
             .filter(|model| !model.is_empty())
             .or(current)
@@ -3949,10 +4025,12 @@ fn note_of(backend: &BackendRecord) -> Option<String> {
 fn backend_view(
     record: &BackendRecord,
     codex: Option<CodexStatus>,
+    claude: Option<ClaudeStatus>,
     acp: Option<AgentBackendView>,
 ) -> BackendView {
     BackendView {
         codex,
+        claude,
         acp,
         note_on: record.note_on,
         note: record
@@ -4234,6 +4312,7 @@ fn price_key(model: Option<String>, kind: BackendKind) -> Option<String> {
         (None, BackendKind::Hermes) => Some(HERMES_PRICE_KEY.to_owned()),
         (None, BackendKind::OpenAi) => None,
         (None, BackendKind::Codex) => Some(CODEX_PRICE_KEY.to_owned()),
+        (None, BackendKind::ClaudeCode) => Some(CLAUDE_PRICE_KEY.to_owned()),
         (None, BackendKind::Acp) => Some(AGENT_PRICE_KEY.to_owned()),
     }
 }
@@ -4291,6 +4370,7 @@ fn build_agent(
             None,
         )),
         BackendKind::Codex => Err(BackendError::Unsupported("building Codex here")),
+        BackendKind::ClaudeCode => Err(BackendError::Unsupported("building Claude Code here")),
         BackendKind::Acp => Err(BackendError::Unsupported("building an agent here")),
         BackendKind::Hermes => {
             let hermes = Arc::new(HermesBackend::new(HermesConfig {
@@ -4420,9 +4500,13 @@ mod hermes_tests;
 mod acp;
 #[cfg(test)]
 mod acp_tests;
+mod claude;
+#[cfg(test)]
+mod claude_tests;
 mod codex;
 mod local;
 pub use acp::{AcpSetup, AgentLaunch, AgentLauncherFor};
+pub use claude::{ClaudeLauncherFor, ClaudeSetup};
 pub use codex::CodexSetup;
 pub use local::NOT_APPROVED;
 

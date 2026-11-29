@@ -6,6 +6,7 @@ export const KIND_NAMES: Record<BackendKind, string> = {
 	hermes: 'Hermes Agent',
 	open_ai: 'OpenAI-compatible',
 	codex: 'ChatGPT subscription',
+	claude_code: 'Claude Code',
 	acp: 'Command-line agent'
 };
 
@@ -47,8 +48,8 @@ const USAGE = {
 } as const;
 
 /**
- * One sentence per capability, in a fixed order. A ChatGPT backend and an agent backend have
- * their own words for tools, asking and usage. `agent` is the agent's name.
+ * One sentence per capability, in a fixed order. A ChatGPT backend, a Claude Code backend and an
+ * agent backend have their own words for tools, asking and usage. `agent` is the agent's name.
  */
 export function capabilitySentences(caps: Capabilities, kind?: BackendKind, agent = 'The agent'): string[] {
 	if (kind === 'acp') {
@@ -59,6 +60,16 @@ export function capabilitySentences(caps: Capabilities, kind?: BackendKind, agen
 			REPLAY[caps.replay],
 			SESSIONS[caps.sessions],
 			caps.usage === 'tokens' ? `It reports token counts, and a price when ${agent} reports one.` : USAGE.none
+		];
+	}
+	if (kind === 'claude_code') {
+		return [
+			'Commands run on this computer.',
+			"It asks before doing anything its bot's folder settings and your own Claude Code settings don't allow.",
+			STOP[caps.stop],
+			REPLAY[caps.replay],
+			SESSIONS[caps.sessions],
+			'It reports token counts, and a price when you pay per token.'
 		];
 	}
 	const codex = kind === 'codex';

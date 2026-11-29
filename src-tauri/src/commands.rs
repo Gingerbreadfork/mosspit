@@ -1,6 +1,7 @@
 //! The commands the UI calls. Each one hands its work to the session engine.
 
 use mosspit_core::adapters::acp::{AcpStatus, AgentOption, AgentSettings, AgentView, agent_views};
+use mosspit_core::adapters::claude::{ClaudeModel, ClaudeStatus};
 use mosspit_core::adapters::codex::{CodexModel, CodexSettings, CodexStatus};
 use mosspit_core::attachment::Attachment;
 use mosspit_core::backend::{Answer, BackendKind, Probe, Secret};
@@ -691,11 +692,12 @@ pub fn app_info() -> AppInfo {
     }
 }
 
-/// Refuses a ChatGPT backend where Codex can't be started.
+/// Refuses a backend that runs a program on this computer where the program can't be started.
 fn codex_allowed(kind: BackendKind) -> CommandResult<()> {
     if flatpak::app_id().is_some() {
         let message = match kind {
             BackendKind::Codex => flatpak::NO_CODEX,
+            BackendKind::ClaudeCode => flatpak::NO_CLAUDE,
             BackendKind::Acp => flatpak::NO_AGENTS,
             BackendKind::Hermes | BackendKind::OpenAi => return Ok(()),
         };
@@ -756,6 +758,42 @@ pub async fn codex_models(
     backend: BackendId,
 ) -> CommandResult<Vec<CodexModel>> {
     Ok(core.engine.codex_models(&backend).await?)
+}
+
+/// What Mosspit finds of Claude Code at the path given, or where it usually is when it is
+/// empty. A typed path is allowed in the native dialog first.
+#[tauri::command]
+pub async fn claude_status(
+    app: AppHandle,
+    core: State<'_, Core>,
+    path: String,
+) -> CommandResult<ClaudeStatus> {
+    codex_allowed(BackendKind::ClaudeCode)?;
+    approve::typed_command(
+        &app,
+        &core,
+        BackendKind::ClaudeCode,
+        "",
+        &path,
+        "Claude Code",
+    )
+    .await?;
+    Ok(core.engine.claude_status(&path).await?)
+}
+
+/// Reads a Claude Code backend's account again.
+#[tauri::command]
+pub async fn claude_check(core: State<'_, Core>, backend: BackendId) -> CommandResult<BackendView> {
+    Ok(core.engine.claude_check(&backend).await?)
+}
+
+/// The models Claude Code offers, its default first.
+#[tauri::command]
+pub async fn claude_models(
+    core: State<'_, Core>,
+    backend: BackendId,
+) -> CommandResult<Vec<ClaudeModel>> {
+    Ok(core.engine.claude_models(&backend).await?)
 }
 
 /// What Mosspit finds of an agent: a named one where it usually is or at `path`, or another
@@ -1137,6 +1175,7 @@ pub(crate) mod tests {
             interview_timeout: Duration::from_secs(1),
             codex: mosspit_core::engine::CodexSetup::off(),
             acp: mosspit_core::engine::AcpSetup::off(),
+            claude: mosspit_core::engine::ClaudeSetup::off(),
         })
         .unwrap()
     }

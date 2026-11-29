@@ -1,6 +1,7 @@
 //! One adapter per kind of backend. Each turns its backend's protocol into the shared events.
 
 pub mod acp;
+pub mod claude;
 pub mod codex;
 pub mod hermes;
 mod http;

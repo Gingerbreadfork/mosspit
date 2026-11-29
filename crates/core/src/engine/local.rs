@@ -60,6 +60,10 @@ impl Engine {
                 Ok(find_given(given, named.program, home.as_deref())
                     .and_then(|program| typed(program, named.args)))
             }
+            BackendKind::ClaudeCode if given.is_empty() => Ok(None),
+            BackendKind::ClaudeCode => {
+                Ok(super::claude::claude_at(given).and_then(super::claude::claude_command))
+            }
             BackendKind::Hermes | BackendKind::OpenAi => Ok(None),
         }
     }

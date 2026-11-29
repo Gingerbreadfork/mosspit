@@ -24,6 +24,8 @@ export type { BotId } from './bindings/BotId';
 export type { BotView } from './bindings/BotView';
 export type { Capabilities } from './bindings/Capabilities';
 export type { CatchUp } from './bindings/CatchUp';
+export type { ClaudeModel } from './bindings/ClaudeModel';
+export type { ClaudeStatus } from './bindings/ClaudeStatus';
 export type { CodexModel } from './bindings/CodexModel';
 export type { CodexSettings } from './bindings/CodexSettings';
 export type { CodexStatus } from './bindings/CodexStatus';

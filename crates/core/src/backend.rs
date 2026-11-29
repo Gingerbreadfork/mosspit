@@ -168,6 +168,8 @@ pub enum BackendKind {
     OpenAi,
     /// OpenAI's Codex tool on this computer, signed in to a ChatGPT subscription.
     Codex,
+    /// The Claude Code the person installed on this computer and signed in to themselves.
+    ClaudeCode,
     /// A vendor's command-line agent on this computer, spoken to over the Agent Client Protocol.
     Acp,
 }
@@ -195,7 +197,7 @@ pub struct TurnRequest {
     pub instructions: Option<String>,
     pub reasoning_effort: Option<ReasoningEffort>,
     pub max_output_tokens: Option<u32>,
-    /// Where and how a turn on Codex runs. Every other backend ignores it.
+    /// Where and how a turn on Codex or Claude Code runs. Every other backend ignores it.
     pub codex: Option<CodexRun>,
     /// Where and how a turn on an agent runs. Every other backend ignores it.
     pub agent: Option<AgentRun>,

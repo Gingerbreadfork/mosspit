@@ -80,6 +80,7 @@ fn timed_with(store: Store, start: &str, start_gap: Duration, follow: bool) -> T
         interview_timeout: Duration::from_secs(5),
         codex: crate::engine::CodexSetup::off(),
         acp: crate::engine::AcpSetup::off(),
+        claude: crate::engine::ClaudeSetup::off(),
     })
     .unwrap();
     Timed {
@@ -209,7 +210,7 @@ impl Fake {
     /// A whole turn that answers with `text`.
     fn answer(&self, text: &str) {
         match self.kind {
-            BackendKind::Codex | BackendKind::Acp => {
+            BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
                 unreachable!("this fake serves HTTP backends only")
             }
             BackendKind::OpenAi => self.server.enqueue(reply(text, 1, 1)),
@@ -220,7 +221,7 @@ impl Fake {
     /// A turn that starts and keeps working.
     fn hang(&self) {
         match self.kind {
-            BackendKind::Codex | BackendKind::Acp => {
+            BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
                 unreachable!("this fake serves HTTP backends only")
             }
             BackendKind::OpenAi => self.server.enqueue(Reply::Sse(vec![
@@ -245,7 +246,7 @@ impl Fake {
     /// A turn that ends in an error.
     fn fail(&self) {
         match self.kind {
-            BackendKind::Codex | BackendKind::Acp => {
+            BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
                 unreachable!("this fake serves HTTP backends only")
             }
             BackendKind::OpenAi => self
@@ -301,7 +302,7 @@ impl Fake {
     /// How many requests a turn makes: a chat turn one, a Hermes run its start and its events.
     fn per_turn(&self) -> usize {
         match self.kind {
-            BackendKind::Codex | BackendKind::Acp => {
+            BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
                 unreachable!("this fake serves HTTP backends only")
             }
             BackendKind::OpenAi => 1,
@@ -312,7 +313,7 @@ impl Fake {
     /// The messages and identity each turn was sent with.
     fn sent(&self) -> Vec<serde_json::Value> {
         match self.kind {
-            BackendKind::Codex | BackendKind::Acp => {
+            BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
                 unreachable!("this fake serves HTTP backends only")
             }
             BackendKind::OpenAi => bodies(&self.server, "/chat/completions"),
@@ -325,7 +326,9 @@ impl Fake {
         self.sent()
             .iter()
             .map(|body| match self.kind {
-                BackendKind::Codex | BackendKind::Acp => unreachable!("Codex has its own tests"),
+                BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
+                    unreachable!("Codex has its own tests")
+                }
                 BackendKind::OpenAi => {
                     body["messages"].as_array().unwrap().last().unwrap()["content"]
                         .as_str()
@@ -342,7 +345,9 @@ impl Fake {
         self.sent()
             .iter()
             .map(|body| match self.kind {
-                BackendKind::Codex | BackendKind::Acp => unreachable!("Codex has its own tests"),
+                BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
+                    unreachable!("Codex has its own tests")
+                }
                 BackendKind::OpenAi => body["messages"][0]["content"].as_str().unwrap().to_owned(),
                 BackendKind::Hermes => body["instructions"].as_str().unwrap().to_owned(),
             })
@@ -382,7 +387,7 @@ async fn fern(rig: &Rig, fake: &Fake) -> BotView {
     match fake.kind {
         BackendKind::OpenAi => rig.chat_bot_with_instructions(&fake.server).await,
         BackendKind::Hermes => rig.hermes_bot_with_instructions(&fake.server).await,
-        BackendKind::Codex | BackendKind::Acp => {
+        BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
             unreachable!("schedules on Codex have their own tests")
         }
     }
@@ -809,7 +814,9 @@ async fn three_stuck_runs_in_a_row_pause_the_schedule_and_only_finishing_resets_
         run_now(&rig, RunState::Error).await;
         // A stopped run neither counts nor resets, and neither does a missed one.
         match kind {
-            BackendKind::Codex | BackendKind::Acp => unreachable!("Codex has its own tests"),
+            BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
+                unreachable!("Codex has its own tests")
+            }
             BackendKind::OpenAi => {
                 fake.hang();
                 rig.engine.run_schedule_now(&id).await.unwrap();
@@ -1077,7 +1084,9 @@ async fn pausing_leaves_a_running_run_alone_and_stops_future_ones() {
         let bot = fern(&rig, &fake).await;
         let id = rig.make(&bot.id, every(5), CatchUp::RunLate);
         let session = match kind {
-            BackendKind::Codex | BackendKind::Acp => unreachable!("Codex has its own tests"),
+            BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
+                unreachable!("Codex has its own tests")
+            }
             BackendKind::OpenAi => {
                 fake.server.enqueue(Reply::Sse(vec![
                     Step::data(r#"{"choices":[{"delta":{"content":"Still "}}]}"#),

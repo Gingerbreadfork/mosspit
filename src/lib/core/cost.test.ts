@@ -167,3 +167,24 @@ describe('capabilitySentences for an agent backend', () => {
 		expect(kindName({ kind: 'codex', acp: null })).toBe('ChatGPT subscription');
 	});
 });
+
+describe('capabilitySentences for a Claude Code backend', () => {
+	it('says commands run here, that the person’s own settings apply, and what it reports', () => {
+		const sentences = capabilitySentences(
+			{
+				tools: 'on_this_computer',
+				approvals: 'while_attached',
+				stop: 'endpoint',
+				replay: 'none',
+				sessions: 'server',
+				usage: 'tokens'
+			},
+			'claude_code'
+		);
+		expect(sentences[0]).toBe('Commands run on this computer.');
+		expect(sentences[1]).toContain('your own Claude Code settings');
+		expect(sentences.join(' ')).not.toContain('sandbox');
+		expect(sentences[5]).toBe('It reports token counts, and a price when you pay per token.');
+		expect(kindName({ kind: 'claude_code', acp: null })).toBe('Claude Code');
+	});
+});

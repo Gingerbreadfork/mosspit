@@ -44,6 +44,7 @@ fn rig_on(store: Store, folders: tempfile::TempDir) -> Rig {
             launcher: Arc::new(move |_| starts.clone() as Arc<dyn Launcher>),
         },
         acp: crate::engine::AcpSetup::off(),
+        claude: crate::engine::ClaudeSetup::off(),
     })
     .unwrap();
     Rig {

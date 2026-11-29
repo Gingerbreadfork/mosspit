@@ -59,6 +59,7 @@ fn rig() -> Rig {
             }),
             stop_grace: Duration::from_millis(300),
         },
+        claude: ClaudeSetup::off(),
     })
     .unwrap();
     Rig {

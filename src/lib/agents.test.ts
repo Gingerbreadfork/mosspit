@@ -53,6 +53,7 @@ const backend = (id: string, acp: AgentBackendView | null): BackendView => ({
 	note: '',
 	note_default: '',
 	codex: null,
+	claude: null,
 	acp
 });
 

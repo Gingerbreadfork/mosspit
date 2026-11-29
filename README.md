@@ -3,7 +3,7 @@
   <img alt="Mosspit, and six of its bots, each a small moss ball with a face: one waiting on you, one thinking, one running a tool, one stuck, one done and one resting." src="docs/readme/hero-light.svg">
 </picture>
 
-A desktop app for keeping several AI bots and talking to each of them, on your own Hermes Agent server, any server that speaks the OpenAI chat API, your ChatGPT subscription, or the command-line agent of another AI subscription, such as GitHub Copilot, Cursor or opencode.
+A desktop app for keeping several AI bots and talking to each of them, on your own Hermes Agent server, any server that speaks the OpenAI chat API, your ChatGPT subscription, the Claude Code you installed and signed in to, or the command-line agent of another AI subscription, such as GitHub Copilot, Cursor or opencode.
 
 Each bot is a small moss ball, and its face shows what it is doing. A bot waiting on you wears a ring. One that is thinking bobs under a few bubbles, one running a tool gets on with it, one that is stuck frowns, one that is done smiles, and one at rest sleeps. A glance at the list tells you which bot needs you.
 
@@ -34,7 +34,7 @@ Mosspit can send a bot a message on a schedule: every day, on weekdays, every fe
 
 ### You can talk to it while it works
 
-Send a message while a bot is working. A bot on Hermes or on your ChatGPT subscription reads it after its current step. A bot on an OpenAI-compatible server or a command-line agent gets it once its reply is done.
+Send a message while a bot is working. A bot on Hermes, on your ChatGPT subscription or on Claude Code reads it after its current step. A bot on an OpenAI-compatible server or a command-line agent gets it once its reply is done.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/talk-dark.svg">
@@ -102,11 +102,15 @@ Then start Hermes again. In Mosspit the address is that machine and the API serv
 
 A bot on your ChatGPT subscription runs commands and changes files on this computer, inside Codex's own sandbox. It works in a folder: its own empty one, which Mosspit makes, or one you choose. In that folder it may either read, asking before it runs or changes anything, or read and change files, asking before anything beyond that. Every request shows the exact command and the folder it would run in, and you allow it once, allow it for the rest of that conversation's session, or deny it.
 
+**Claude Code.** Install Claude Code and sign in to it in a terminal first, as its maker describes, then choose **Claude Code** as the kind. Mosspit looks for it where it is usually installed, and runs the newest copy if it finds more than one. If you keep it somewhere else, say where under **Where Claude Code is**. The form shows the version it found and your plan, such as "Found Claude Code 2.1.332. Signed in, Claude Max." If Claude Code isn't signed in, run `claude` in a terminal and sign in there, then press **Check again**. Mosspit never signs you in and never sees your password or tokens. The backend's row shows your plan and how much of each usage limit is used, once Claude Code has said. If you pay per token rather than through a plan, the row says so, and each turn's cost is the price Claude Code reports. One Claude Code backend is all Mosspit needs. A sandboxed Flatpak copy of Mosspit can't start Claude Code, so it doesn't offer this kind.
+
+A bot on Claude Code runs commands and changes files on this computer, in its own empty folder or one you choose. In that folder it may either read, asking before it runs or changes anything, or read and change files, asking before anything beyond that. Your own Claude Code settings still apply, so anything they already allow runs without asking. Every request shows the exact command or file, and you allow it once, allow it for the rest of that conversation's session when Claude Code offers that, or deny it. A question the bot asks you is answered in Mosspit.
+
 **Another subscription, through its own command-line agent.** GitHub Copilot, Cursor, Grok, Mistral Vibe, Google Antigravity, opencode, Qwen Code and Kiro each have a command-line agent that you sign in to with your own account, and Mosspit can run it for you. Install the agent and sign in to it in a terminal first, as its maker describes. Then choose it by name as the kind. Mosspit looks for it where it is usually installed, and if you keep it somewhere else, say where. The form shows the agent's name and version once it finds it, or the command to run in a terminal if the agent says it isn't signed in. Mosspit never signs in for you and never sees your password or tokens: the agent keeps its own sign-in. One backend for each of these is all Mosspit needs.
 
 For an agent Mosspit doesn't know by name, choose **Another agent**, give it a name, and write the command that starts it as an Agent Client Protocol server, such as `/usr/local/bin/some-agent acp`. The command is never given to a shell.
 
-Before Mosspit first runs a program you typed, whether here, for another agent, or under **Where Codex is**, it asks in a window of its own that shows the exact program and each argument. Only **Allow** lets the backend be saved.
+Before Mosspit first runs a program you typed, whether here, for another agent, or under **Where Codex is** or **Where Claude Code is**, it asks in a window of its own that shows the exact program and each argument. Only **Allow** lets the backend be saved.
 
 A bot on one of these agents runs commands and changes files on this computer, in its own empty folder or one you choose. The agent decides for itself when to ask first, from its own settings, and Mosspit shows you every request it makes, with the exact command or files and the buttons the agent offers. Google's terms allow its agent to run only for a person at the keyboard, so a bot on Google Antigravity can't be given a schedule. A sandboxed Flatpak copy of Mosspit can't start these agents, so it doesn't offer them.
 
@@ -114,7 +118,7 @@ An address that starts with `http://` and is not on your own computer is marked 
 
 ### Make a bot and say hello
 
-Press **New** or Ctrl+N. Give the bot a name and a role, choose its backend, and choose a model or, on Hermes, which of the server's bots it runs as. On your ChatGPT subscription you also choose its thinking effort, its folder and what it may do there. On a command-line agent you choose its folder and whichever options the agent offers, such as its model, thinking effort and mode. Instructions are optional: write your own, start from an example, or press **Draft with an interview**. **Try it** on the right is a scratch conversation that uses what you have written, and nothing in it is saved.
+Press **New** or Ctrl+N. Give the bot a name and a role, choose its backend, and choose a model or, on Hermes, which of the server's bots it runs as. On your ChatGPT subscription or Claude Code you also choose its thinking effort, its folder and what it may do there. On a command-line agent you choose its folder and whichever options the agent offers, such as its model, thinking effort and mode. Instructions are optional: write your own, start from an example, or press **Draft with an interview**. **Try it** on the right is a scratch conversation that uses what you have written, and nothing in it is saved.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/bot-editor-dark.webp">
@@ -145,10 +149,11 @@ In **Schedules**, press **New**, choose a bot and write the message it should be
 
 - Conversations, attachments, bots, schedules and settings are kept in a SQLite database at `~/.local/share/app.mosspit.client/mosspit.db`.
 - API keys are kept in your desktop's key store, never in the database. Every call to a backend is made from the app's Rust core, so keys never reach the window that draws the interface.
-- A Hermes server keeps its own copy of every conversation held on it. So does Codex for a bot on your ChatGPT subscription, and a command-line agent for each bot that runs on it. An OpenAI-compatible server is sent the whole conversation each turn and Mosspit keeps it.
+- A Hermes server keeps its own copy of every conversation held on it. So does Codex for a bot on your ChatGPT subscription, Claude Code for a bot on it, and a command-line agent for each bot that runs on it. An OpenAI-compatible server is sent the whole conversation each turn and Mosspit keeps it.
 - Codex keeps your ChatGPT sign-in itself. Mosspit only asks it whether you are signed in, which plan you have and how much of your usage limits is used, and keeps none of that.
+- Claude Code keeps its own sign-in and settings. Mosspit only starts it, with a fixed list of arguments and the bot's model, thinking effort, instructions and conversation, and asks it whether you are signed in, which plan you have and how much of your usage limits is used. It reads nothing in Claude Code's configuration folder, keeps none of what it is told about your account, and stops each Claude Code it started ten minutes after its last turn and when Mosspit quits.
 - A command-line agent keeps its own sign-in. Mosspit only starts it, with no arguments but the ones it needs or the ones you allowed, and reads none of its settings, sign-in files or tokens.
-- Mosspit talks only to the backends you connect, and to GitHub to check for updates. There is no telemetry. A ChatGPT backend is Codex on this computer, which talks to OpenAI itself.
+- Mosspit talks only to the backends you connect, and to GitHub to check for updates. There is no telemetry. A ChatGPT backend is Codex on this computer, which talks to OpenAI itself, and a Claude Code backend is Claude Code on this computer, which talks to Anthropic itself.
 - Each message a bot is sent carries its name, role and instructions, and a note from its backend saying it is running in Mosspit, what Mosspit shows and today's date. To read, change or switch off that note, open **Backends** and press **What bots are told**.
 - The log at `~/.local/share/app.mosspit.client/logs/mosspit.log` records only ids, counts, status codes and fixed words, never what you, a bot or a server wrote.
 
@@ -163,7 +168,7 @@ In **Schedules**, press **New**, choose a bot and write the message it should be
 - Mosspit cannot fetch files from the machine Hermes runs on. A bot has to give a path or put the contents in its reply.
 - Schedules run only while Mosspit is running. A missed run can start when Mosspit next opens, or be skipped.
 - A bot on a command-line agent can't be sent a message while it works: the message waits until its reply is done. When an agent can't pick up an earlier conversation after Mosspit restarts, it starts a fresh session and the conversation says so. Its cost is the price the agent reports, if it reports one.
-- Claude's own command-line agent isn't offered yet.
+- A bot on Claude Code can't be told to always allow a tool. Allow it once or for the session, or add it to your own Claude Code settings.
 - Hermes's own cron jobs and their results are not shown, and the MCP servers set up on Hermes are not listed.
 
 ## Keys
@@ -193,3 +198,5 @@ See [docs/DEVELOPING.md](docs/DEVELOPING.md).
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+Mosspit is an independent project, not made by or affiliated with the makers of the tools it can run.

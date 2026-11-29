@@ -163,6 +163,7 @@ fn engine(store: Store) -> Engine {
         interview_timeout: Duration::from_secs(5),
         codex: mosspit_core::engine::CodexSetup::off(),
         acp: mosspit_core::engine::AcpSetup::off(),
+        claude: mosspit_core::engine::ClaudeSetup::off(),
     })
     .unwrap()
 }

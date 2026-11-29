@@ -180,7 +180,8 @@ impl Engine {
         Ok(self.backend_view(&record))
     }
 
-    /// A backend's row, with what is known of Codex and the account for a Codex backend.
+    /// A backend's row, with what is known of the program and the account for a backend that
+    /// runs one.
     pub(super) fn backend_view(&self, record: &BackendRecord) -> BackendView {
         let codex = (record.kind == BackendKind::Codex).then(|| {
             lock(&self.inner.codex)
@@ -188,8 +189,9 @@ impl Engine {
                 .map(|codex| codex.known())
                 .unwrap_or_default()
         });
+        let claude = (record.kind == BackendKind::ClaudeCode).then(|| self.claude_view(record));
         let acp = (record.kind == BackendKind::Acp).then(|| self.agent_view(record));
-        backend_view(record, codex, acp)
+        backend_view(record, codex, claude, acp)
     }
 
     /// Checks settings the person chose for a bot on Codex.
@@ -219,13 +221,14 @@ impl Engine {
         Ok(())
     }
 
-    /// How a conversation's next turn runs on Codex, or `None` on any other backend. A
-    /// stored choice that isn't one of the two is refused.
+    /// How a conversation's next turn runs on Codex or Claude Code, or `None` on any other
+    /// backend. A stored choice that isn't one of the two is refused.
     pub(super) fn codex_run(
         &self,
         record: &SessionRecord,
     ) -> Result<Option<CodexRun>, EngineError> {
-        if self.backend_record(&record.backend)?.kind != BackendKind::Codex {
+        let kind = self.backend_record(&record.backend)?.kind;
+        if !matches!(kind, BackendKind::Codex | BackendKind::ClaudeCode) {
             return Ok(None);
         }
         let Some(bot) = &record.bot else {
@@ -266,7 +269,7 @@ impl Engine {
     }
 
     /// A run for a call that is no bot's, such as an interview: in a folder of its own,
-    /// reading only, and not kept by Codex.
+    /// reading only, and not kept.
     pub(super) fn scratch_run(&self, name: &str) -> Result<CodexRun, EngineError> {
         Ok(CodexRun {
             folder: self.made_folder(name)?,
@@ -276,9 +279,11 @@ impl Engine {
         })
     }
 
-    /// Stops every Codex app server and every agent. Call when Mosspit quits.
+    /// Stops every Codex app server, every agent and every Claude Code process. Call when
+    /// Mosspit quits.
     pub async fn shutdown(&self) {
         self.shutdown_agents().await;
+        self.shutdown_claude().await;
         let running: Vec<Arc<CodexBackend>> = lock(&self.inner.codex).values().cloned().collect();
         for codex in running {
             codex.shutdown().await;

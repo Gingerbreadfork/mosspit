@@ -95,6 +95,7 @@ pub struct Counts {
     pub hermes: usize,
     pub openai: usize,
     pub codex: usize,
+    pub claude_code: usize,
     pub acp: usize,
     pub bots: usize,
     pub schedules: usize,
@@ -106,6 +107,7 @@ impl Counts {
             BackendKind::Hermes => self.hermes += 1,
             BackendKind::OpenAi => self.openai += 1,
             BackendKind::Codex => self.codex += 1,
+            BackendKind::ClaudeCode => self.claude_code += 1,
             BackendKind::Acp => self.acp += 1,
         }
     }
@@ -131,8 +133,8 @@ pub fn details(facts: &StartFacts, counts: Counts, switches: Switches, tail: &[S
         lines.push(format!("{name}: {value}"));
     }
     lines.push(format!(
-        "backends: {} hermes, {} openai, {} codex, {} agents",
-        counts.hermes, counts.openai, counts.codex, counts.acp
+        "backends: {} hermes, {} openai, {} codex, {} claude code, {} agents",
+        counts.hermes, counts.openai, counts.codex, counts.claude_code, counts.acp
     ));
     lines.push(format!("bots: {}", counts.bots));
     lines.push(format!("schedules: {}", counts.schedules));

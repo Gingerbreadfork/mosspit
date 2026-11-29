@@ -365,6 +365,7 @@ fn engine() -> Engine {
         interview_timeout: Duration::from_secs(1),
         codex: crate::engine::CodexSetup::off(),
         acp: crate::engine::AcpSetup::off(),
+        claude: crate::engine::ClaudeSetup::off(),
     })
     .unwrap()
 }

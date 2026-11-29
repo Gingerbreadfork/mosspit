@@ -18,6 +18,8 @@ import type {
 	Billing,
 	BotId,
 	BotView,
+	ClaudeModel,
+	ClaudeStatus,
 	CodexModel,
 	CodexSettings,
 	CodexStatus,
@@ -854,6 +856,21 @@ export function codexCancelSignIn(path: string): Promise<void> {
 /** Reads a ChatGPT backend's account and usage again. */
 export async function codexCheck(id: string) {
 	const view = await call(() => core.codexCheck(id));
+	app.backends = app.backends.map((b) => (b.id === view.id ? view : b));
+	return view;
+}
+
+export function loadClaudeModels(backend: string): Promise<ClaudeModel[]> {
+	return call(() => core.claudeModels(backend));
+}
+
+export function claudeStatus(path: string): Promise<ClaudeStatus> {
+	return call(() => core.claudeStatus(path));
+}
+
+/** Reads a Claude Code backend's account again. */
+export async function claudeCheck(id: string) {
+	const view = await call(() => core.claudeCheck(id));
 	app.backends = app.backends.map((b) => (b.id === view.id ? view : b));
 	return view;
 }

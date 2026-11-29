@@ -60,6 +60,7 @@ fn rig_on(store: Store, timing: Timing) -> Rig {
         interview_timeout: Duration::from_secs(5),
         codex: crate::engine::CodexSetup::off(),
         acp: crate::engine::AcpSetup::off(),
+        claude: crate::engine::ClaudeSetup::off(),
     })
     .unwrap();
     Rig { engine, sink, keys }

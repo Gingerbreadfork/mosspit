@@ -348,3 +348,28 @@ fn update_notes_use_the_shape_the_window_sends() {
         serde_json::from_value(serde_json::json!({ "type": "current" })).unwrap();
     assert_eq!(note, UpdateNote::Current);
 }
+
+#[test]
+fn claude_code_is_logged_with_its_version_and_a_fixed_plan_word() {
+    let lines = lines_of(|| {
+        claude_checked(
+            true,
+            Version::parse("2.1.332").as_ref(),
+            Some(true),
+            Some("max"),
+        );
+        claude_checked(false, None, None, None);
+    });
+    assert!(
+        lines[0].ends_with(
+            "backend checked kind=claude_code found=true claude_code_version=2.1.332 signed_in=true plan=max"
+        ),
+        "{}",
+        lines[0]
+    );
+    assert!(
+        lines[1].ends_with("backend checked kind=claude_code found=false"),
+        "{}",
+        lines[1]
+    );
+}

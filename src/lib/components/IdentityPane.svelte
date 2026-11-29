@@ -5,6 +5,7 @@
 	import type { BotDraft } from '$lib/editor.svelte';
 	import { EXAMPLES, INSTRUCTIONS_LENGTH, instructionsStatus, NAME_LENGTH, nameOr, ROLE_LENGTH } from '$lib/identity';
 	import AgentPlace from './AgentPlace.svelte';
+	import ClaudePlace from './ClaudePlace.svelte';
 	import CodexPlace from './CodexPlace.svelte';
 	import LookChooser from './LookChooser.svelte';
 	import RunsOn from './RunsOn.svelte';
@@ -105,6 +106,8 @@
 	<RunsOn {draft} />
 	{#if draft.isCodex}
 		<CodexPlace {draft} />
+	{:else if draft.isClaude}
+		<ClaudePlace {draft} />
 	{:else if draft.isAgent}
 		<AgentPlace {draft} />
 	{/if}

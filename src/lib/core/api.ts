@@ -18,6 +18,8 @@ import type {
 	BotId,
 	BotView,
 	CatchUp,
+	ClaudeModel,
+	ClaudeStatus,
 	CodexModel,
 	CodexSettings,
 	CodexStatus,
@@ -565,6 +567,21 @@ export async function codexCheck(backend: BackendId): Promise<BackendView> {
 /** The models a ChatGPT backend's subscription offers, the default first. */
 export async function codexModels(backend: BackendId): Promise<CodexModel[]> {
 	return invoke<CodexModel[]>('codex_models', { backend });
+}
+
+/** What Mosspit finds of Claude Code at `path`, or where it usually is when `path` is empty. */
+export async function claudeStatus(path: string): Promise<ClaudeStatus> {
+	return invoke<ClaudeStatus>('claude_status', { path });
+}
+
+/** Reads a Claude Code backend's account again, and returns its row. */
+export async function claudeCheck(backend: BackendId): Promise<BackendView> {
+	return invoke<BackendView>('claude_check', { backend });
+}
+
+/** The models Claude Code offers, its default first. */
+export async function claudeModels(backend: BackendId): Promise<ClaudeModel[]> {
+	return invoke<ClaudeModel[]>('claude_models', { backend });
 }
 
 /**

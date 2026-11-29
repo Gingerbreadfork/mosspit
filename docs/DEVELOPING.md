@@ -2,11 +2,13 @@
 
 Mosspit is built with Tauri 2 and SvelteKit (Svelte 5) in single-page mode, with a Rust core that owns connections, stored events and all logic. The Svelte interface draws views and sends intents, and the Tauri shell wires the two together.
 
-There are four kinds of backend. Hermes's API server and OpenAI-compatible model servers are reached over HTTP. A ChatGPT subscription is reached through OpenAI's Codex tool: the core starts `codex app-server` with that one fixed argument, speaks its JSON-RPC protocol over the process's standard input and output, and stops it when Mosspit quits. Every call is made from the Rust core, so API keys never reach the webview, and Mosspit never sees the ChatGPT account's password or tokens.
+There are five kinds of backend. Hermes's API server and OpenAI-compatible model servers are reached over HTTP. A ChatGPT subscription is reached through OpenAI's Codex tool: the core starts `codex app-server` with that one fixed argument, speaks its JSON-RPC protocol over the process's standard input and output, and stops it when Mosspit quits. Every call is made from the Rust core, so API keys never reach the webview, and Mosspit never sees the ChatGPT account's password or tokens.
+
+Claude Code is the person's own installed copy, signed in through Claude Code itself. The core starts the unmodified `claude` program in the bot's folder with only the arguments that `arguments` in `crates/core/src/adapters/claude/launch.rs` produces, speaks its stream-json protocol over the process's standard input and output, and answers its permission requests over the same pipes. Each conversation has its own process, which is stopped ten minutes after its last turn and when Mosspit quits. Mosspit offers no sign-in, never reads or writes Claude Code's configuration folder, and keeps the account's plan and usage only in memory, with no e-mail address or organisation. The two choices of what a bot may do map to Claude Code's `manual` and `acceptEdits` permission modes, and the person's own Claude Code settings still apply. A message sent while a command runs joins the running turn; one sent while a reply is written is run by Claude Code as soon as the turn ends, and the engine's next turn follows that run instead of writing the message again. The adapter's tests replay two recorded exchanges with a real Claude Code through a process held in memory.
 
 Other AI subscriptions are reached through their vendors' own command-line agents, over the Agent Client Protocol. The core starts the unmodified program with only the fixed arguments listed for that agent in `crates/core/src/adapters/acp/agents.rs`, or with a command line the person typed for another agent, speaks JSON-RPC 2.0 to it over its standard input and output, and offers it no file system and no terminal. One process serves every session of a backend. The agent keeps its own sign-in, and Mosspit never reads its settings or tokens. The agent decides when to ask permission, and Mosspit shows every request with only the choices the agent offered. The adapter's tests replay two recorded exchanges with a real agent through an agent held in memory.
 
-A program the person typed, for another agent, a named agent kept somewhere unusual, or Codex, runs only after the person allows it in a native GTK dialog the shell draws outside the webview. The core only accepts an `ApprovedCommand`, which the shell makes after that dialog and which can't be sent from the webview.
+A program the person typed, for another agent, a named agent kept somewhere unusual, Codex or Claude Code, runs only after the person allows it in a native GTK dialog the shell draws outside the webview. The core only accepts an `ApprovedCommand`, which the shell makes after that dialog and which can't be sent from the webview.
 
 A bot on Codex runs commands on this computer. It may do one of two things in its folder, each mapped to one fixed Codex sandbox and approval policy: read, with `read-only` and `untrusted`, or read and change files, with `workspace-write` and `on-request`. Any other stored value is refused, and no approval is ever answered for the person. The Codex adapter's tests replay a recorded exchange through an app server held in memory, so they never start Codex.
 
@@ -87,7 +89,13 @@ MOSSPIT_LIVE_CHAT_URL=http://HOST:PORT/v1 MOSSPIT_LIVE_CHAT_KEY=... MOSSPIT_LIVE
   cargo test -p mosspit-core --test live_identity -- --ignored --test-threads 1
 ```
 
-A third measures a long conversation in the core. `MOSSPIT_LONG_TURNS` sets the number of turns.
+A third drives the Claude Code adapter against the Claude Code installed and signed in on this computer: reading the account, instructions reaching the bot, a command that asks first, a refusal, a message sent while a command runs, allowing for the session, stop, and a new process carrying a conversation on with changed instructions. It spends the account's own usage on a few short turns.
+
+```sh
+MOSSPIT_LIVE_CLAUDE=1 cargo test -p mosspit-core --test live_claude -- --ignored --nocapture
+```
+
+A fourth measures a long conversation in the core. `MOSSPIT_LONG_TURNS` sets the number of turns.
 
 ```sh
 cargo test --release -p mosspit-core --test long_conversation -- --ignored --nocapture
@@ -120,15 +128,17 @@ To attach packages to an existing release again, run the Release workflow by han
 ```text
 crates/core/         the Rust core, with no UI code
   src/backend.rs     the interface every backend adapter implements
-  src/adapters/      Hermes API server, OpenAI-compatible chat, Codex's app server and command-line agents, and the shared HTTP helpers
-  src/adapters/local/  what Codex and the agents share: finding and starting a program, JSON-RPC over its pipes, a typed command and its approval
+  src/adapters/      Hermes API server, OpenAI-compatible chat, Codex's app server, Claude Code and command-line agents, and the shared HTTP helpers
+  src/adapters/local/  what the local programs share: finding and starting a program, JSON-RPC over its pipes, a typed command and its approval
   src/adapters/codex/  finding and starting Codex, its protocol, a turn's events, the account and the two choices
+  src/adapters/claude/  finding and starting Claude Code and its only arguments, one running process, the account and usage limits, and a turn's events
   src/adapters/acp/  the named agents, an agent's sessions and options, and a turn's events
   src/attachment.rs  what can be attached to a message, and the text a model gets for it
   src/event.rs       the shared events adapters translate into
   src/engine.rs      runs turns and tells the UI what changed
   src/engine/hermes.rs  a Hermes server's own conversations and the bots it hosts
   src/engine/codex.rs   a ChatGPT backend: finding Codex, signing in, and each bot's folder
+  src/engine/claude.rs  a Claude Code backend: finding it, the account, each turn's cost, and stopping it
   src/engine/acp.rs     a command-line agent backend: finding the agent, its options, each bot's folder
   src/engine/local.rs   the commands the person allowed, and the bots' folders
   src/engine/schedules.rs  schedules: the scheduler's pass, runs and their conversations
@@ -147,7 +157,7 @@ crates/core/         the Rust core, with no UI code
   src/log.rs         the app's log, which takes no text a person, model or server wrote
   src/ids.rs         one id type per kind
   src/testkit.rs     a scripted fake backend server for tests
-  tests/             recorded Hermes streams, checks against a real server, and the long conversation measure
+  tests/             recorded Hermes streams, checks against a real server or Claude Code, and the long conversation measure
   examples/chat.rs   one chat turn through the core, from the command line
 src-tauri/           the Tauri shell: commands, the dialog that allows a typed program, the update channel, notifications, copied files,
                      running in the background and at login, the log file, and problem details

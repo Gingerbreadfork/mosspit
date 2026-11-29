@@ -44,6 +44,7 @@ fn rig_timed(interview_timeout: Duration) -> Rig {
         interview_timeout,
         codex: crate::engine::CodexSetup::off(),
         acp: crate::engine::AcpSetup::off(),
+        claude: crate::engine::ClaudeSetup::off(),
     })
     .unwrap();
     Rig { engine, sink, keys }

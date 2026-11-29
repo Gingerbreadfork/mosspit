@@ -5,6 +5,8 @@
 		acpStatus,
 		addBackend,
 		app,
+		claudeCheck,
+		claudeStatus,
 		codexCancelSignIn,
 		codexCheck,
 		codexSignIn,
@@ -23,6 +25,16 @@
 		WAITING
 	} from '$lib/codex';
 	import {
+		foundLine as claudeFoundLine,
+		formState as claudeFormState,
+		LOOKING as CLAUDE_LOOKING,
+		NOT_FOUND as CLAUDE_NOT_FOUND,
+		ONE_ONLY as CLAUDE_ONE_ONLY,
+		rowLine as claudeRowLine,
+		signedInLine as claudeSignedInLine,
+		SIGNED_OUT as CLAUDE_SIGNED_OUT
+	} from '$lib/claude';
+	import {
 		agentChoice,
 		agentEntries,
 		agentOf,
@@ -40,7 +52,7 @@
 	} from '$lib/agents';
 	import { isUnencrypted } from '$lib/core/address';
 	import { KIND_NAMES, kindName } from '$lib/core/capabilities';
-	import type { AcpStatus, BackendKind, CodexStatus, CommandError, Probe } from '$lib/core/index';
+	import type { AcpStatus, BackendKind, ClaudeStatus, CodexStatus, CommandError, Probe } from '$lib/core/index';
 	import { noteLine } from '$lib/note';
 	import { updates } from '$lib/updates.svelte';
 	import CodeText from './CodeText.svelte';
@@ -78,6 +90,14 @@
 	const haveCodex = $derived(app.backends.some((b) => b.kind === 'codex'));
 	const SIGN_IN_CHECK_MS = 2000;
 
+	/** Where Claude Code is, when the person says. Empty means where it usually is. */
+	let claudePath = $state('');
+	let claude = $state<ClaudeStatus | null>(null);
+	let claudeChecking = $state(false);
+	let claudeError = $state('');
+	const claudeState = $derived(claudeFormState(claude, claudeChecking, claudeError !== ''));
+	const haveClaude = $derived(app.backends.some((b) => b.kind === 'claude_code'));
+
 	const isOther = $derived(agentId === OTHER);
 	/** The named agent chosen, when one is. */
 	const named = $derived(isOther ? undefined : updates.agents.find((a) => a.id === agentId));
@@ -97,15 +117,18 @@
 	const testBlocked = $derived.by(() => {
 		if (named) return haveAgent || agentChecking;
 		if (isOther) return agentChecking || !command.trim();
+		if (kind === 'claude_code') return haveClaude || claudeChecking;
 		return kind === 'codex' ? haveCodex || checking : !address.trim();
 	});
 	const saveBlocked = $derived.by(() => {
 		if (named) return haveAgent || agentState === 'checking' || agentState === 'missing';
 		if (isOther) return !command.trim();
+		if (kind === 'claude_code') return haveClaude || claudeState === 'checking' || claudeState === 'missing';
 		return kind === 'codex' && (haveCodex || codexState === 'checking' || codexState === 'missing');
 	});
 	const savePrimary = $derived.by(() => {
 		if (kind === 'acp') return agentStatus !== null && agentState === 'found';
+		if (kind === 'claude_code') return claudeState === 'signed_in';
 		return kind !== 'codex' || codexState === 'signed_in';
 	});
 
@@ -113,6 +136,7 @@
 	onMount(() => {
 		for (const backend of app.backends) {
 			if (backend.kind === 'codex') codexCheck(backend.id).catch(() => {});
+			if (backend.kind === 'claude_code') claudeCheck(backend.id).catch(() => {});
 			if (backend.kind === 'acp') acpCheck(backend.id).catch(() => {});
 		}
 	});
@@ -143,6 +167,18 @@
 		}
 	}
 
+	async function checkClaude() {
+		claudeChecking = true;
+		claudeError = '';
+		try {
+			claude = await claudeStatus(claudePath.trim());
+		} catch (error) {
+			claudeError = (error as CommandError).message;
+		} finally {
+			claudeChecking = false;
+		}
+	}
+
 	async function checkAgent() {
 		const id = agentId;
 		if (!id) return;
@@ -169,6 +205,11 @@
 		if (named) {
 			if (!label.trim()) label = autoLabel = named.name;
 			if (!haveAgent) checkAgent();
+			return;
+		}
+		if (kind === 'claude_code') {
+			if (!label.trim()) label = 'Claude Code';
+			if (!haveClaude && claude === null) checkClaude();
 			return;
 		}
 		if (kind !== 'codex') return;
@@ -215,6 +256,13 @@
 			busy = null;
 			return;
 		}
+		if (kind === 'claude_code') {
+			busy = 'test';
+			result = null;
+			await checkClaude();
+			busy = null;
+			return;
+		}
 		busy = 'test';
 		result = null;
 		try {
@@ -236,7 +284,9 @@
 					? await addBackend(kind, label, isOther ? command.trim() : agentPath.trim(), null, agentId)
 					: kind === 'codex'
 						? await addBackend(kind, label, codexPath, null)
-						: await addBackend(kind, label, address, key || null);
+						: kind === 'claude_code'
+							? await addBackend(kind, label, claudePath.trim(), null)
+							: await addBackend(kind, label, address, key || null);
 			key = '';
 			label = '';
 			address = '';
@@ -283,6 +333,18 @@
 								{#each parts as part, i (part.text)}<span class:high={part.high}>{part.text}</span>{i < parts.length - 1 ? ', ' : ''}{/each}
 							</p>
 						{/if}
+					{:else if backend.kind === 'claude_code'}
+						{@const parts = usageParts(backend.claude?.usage ?? [])}
+						{#if claudeRowLine(backend.claude)}
+							<div class="line">
+								<span class="told">{claudeRowLine(backend.claude)}</span>
+							</div>
+						{/if}
+						{#if parts.length > 0}
+							<p class="usage">
+								{#each parts as part, i (part.text)}<span class:high={part.high}>{part.text}</span>{i < parts.length - 1 ? ', ' : ''}{/each}
+							</p>
+						{/if}
 					{:else if backend.kind === 'acp'}
 						<div class="line">
 							<span class="told"><CodeText text={agentRowLine(backend.acp)} /></span>
@@ -323,6 +385,7 @@
 				<option value="open_ai">{KIND_NAMES.open_ai}</option>
 				{#if updates.codex}
 					<option value="codex">{KIND_NAMES.codex}</option>
+					<option value="claude_code">{KIND_NAMES.claude_code}</option>
 					{#each agentEntries(updates.agents) as agent (agent.id)}
 						<option value={agentChoice(agent.id)}>{agent.name}</option>
 					{/each}
@@ -337,7 +400,7 @@
 			<input
 				bind:value={label}
 				required
-				placeholder={kind === 'codex' ? 'ChatGPT' : named ? named.name : isOther ? 'My agent' : 'Hermes on devbox'}
+				placeholder={kind === 'codex' ? 'ChatGPT' : kind === 'claude_code' ? 'Claude Code' : named ? named.name : isOther ? 'My agent' : 'Hermes on devbox'}
 			/>
 		</label>
 		{#if named}
@@ -430,6 +493,31 @@
 				<label class="field">
 					<span>Where Codex is</span>
 					<input bind:value={codexPath} placeholder="/opt/codex/bin/codex" spellcheck="false" onchange={check} />
+				</label>
+			{/if}
+		{:else if kind === 'claude_code'}
+			<div class="codex" aria-live="polite">
+				{#if haveClaude}
+					<p>{CLAUDE_ONE_ONLY}</p>
+				{:else if claudeState === 'checking'}
+					<p class="quiet">{CLAUDE_LOOKING}</p>
+				{:else if claudeState === 'failed'}
+					<p class="failed" role="alert">{claudeError}</p>
+				{:else if claudeState === 'missing'}
+					<p>{CLAUDE_NOT_FOUND}</p>
+				{:else if claude && claudeState === 'signed_out'}
+					<p><CodeText text={CLAUDE_SIGNED_OUT} /></p>
+					<div>
+						<button type="button" class="btn" onclick={checkClaude}>Check again</button>
+					</div>
+				{:else if claude && claudeState === 'signed_in'}
+					<p>{claudeFoundLine(claude)} {claudeSignedInLine(claude)}</p>
+				{/if}
+			</div>
+			{#if !haveClaude && (claudeState === 'missing' || claudePath !== '')}
+				<label class="field">
+					<span>Where Claude Code is</span>
+					<input bind:value={claudePath} placeholder="/usr/local/bin/claude" spellcheck="false" onchange={checkClaude} />
 				</label>
 			{/if}
 		{:else}

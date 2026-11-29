@@ -21,6 +21,8 @@ import type {
 	BotView,
 	Capabilities,
 	CatchUp,
+	ClaudeModel,
+	ClaudeStatus,
 	CodexModel,
 	CodexSettings,
 	CodexStatus,
@@ -131,6 +133,7 @@ const CODEX: Capabilities = {
 };
 
 const ACP: Capabilities = { ...CODEX };
+const CLAUDE: Capabilities = { ...CODEX };
 
 // Command-line agents. The demo finds opencode signed in, Cursor signed out and nothing else,
 // unless "Where it is" names the program.
@@ -296,6 +299,65 @@ const CODEX_MODELS: CodexModel[] = [
 	{ id: 'gpt-6-luna', name: 'GPT-6-Luna', efforts: ['low', 'medium', 'high'], default_effort: 'medium', images: true }
 ];
 
+// Claude Code. `?claude=missing`, `?claude=signedout` or `?claude=metered` in the address starts
+// the demo without a Claude Code backend, finding none, one that isn't signed in, or one that pays
+// per token, so the form can be tried. `Check again` finds it signed in.
+
+type ClaudeMode = 'missing' | 'signedout' | 'metered' | 'ready';
+
+function claudeMode(): ClaudeMode {
+	const wanted = new URLSearchParams(location.search).get('claude');
+	return wanted === 'missing' || wanted === 'signedout' || wanted === 'metered' ? wanted : 'ready';
+}
+
+const CLAUDE_USAGE = [
+	{ label: '5-hour limit', used_percent: 34, resets_at_ms: null },
+	{ label: 'weekly limit', used_percent: 8, resets_at_ms: null }
+];
+
+const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const CLAUDE_MODELS: ClaudeModel[] = [
+	{ id: 'default', name: 'Default (recommended)', efforts: CLAUDE_EFFORTS },
+	{ id: 'opus', name: 'Opus 5.5', efforts: CLAUDE_EFFORTS },
+	{ id: 'sonnet', name: 'Sonnet 5.5', efforts: CLAUDE_EFFORTS },
+	{ id: 'haiku', name: 'Haiku 5.5', efforts: CLAUDE_EFFORTS },
+	{ id: 'claude-haiku-4-5-20251001', name: 'Haiku 4.5', efforts: [] }
+];
+
+/** What the demo's Claude Code is. */
+const claude = {
+	found: claudeMode() !== 'missing',
+	signedIn: claudeMode() === 'ready' || claudeMode() === 'metered',
+	/** Whether the next check finds it signed in, as after running `claude` in a terminal. */
+	signsIn: claudeMode() === 'signedout'
+};
+
+function claudeStatus(path: string): ClaudeStatus {
+	const found = claude.found || path.trim().endsWith('claude');
+	const signedIn = found && claude.signedIn;
+	const plan = signedIn && claudeMode() !== 'metered' ? 'Claude Max' : null;
+	return {
+		found,
+		version: found ? '2.1.332' : null,
+		signed_in: signedIn,
+		plan,
+		models: signedIn ? structuredClone(CLAUDE_MODELS) : [],
+		usage: plan ? CLAUDE_USAGE : []
+	};
+}
+
+/** A look at Claude Code from the Backends dialog. A demo that started signed out is found signed in the second time. */
+function checkClaude(path: string): ClaudeStatus {
+	const status = claudeStatus(path);
+	if (status.found && !status.signed_in && claude.signsIn) claude.signedIn = true;
+	else if (status.found && !status.signed_in) claude.signsIn = true;
+	return status;
+}
+
+const CLAUDE_SIGNED_OUT = "Claude Code isn't signed in. Run claude in a terminal and sign in there, then try again.";
+const CLAUDE_KEEPS = "Claude Code keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
+const CLAUDE_SANDBOXED = "A Claude Code backend needs Mosspit to start Claude Code, which a sandboxed copy of Mosspit can't do.";
+
 const MINUTE = 60_000;
 let nextId = 100;
 const fresh = (prefix: string) => `${prefix}${++nextId}`;
@@ -309,10 +371,10 @@ const NOTES: Record<BackendKind, string> = DEFAULT_NOTES;
 const noteFor = (kind: BackendKind) => ({ note_on: true, note: NOTES[kind], note_default: NOTES[kind] });
 
 const backends: BackendView[] = [
-	{ id: 'b1', kind: 'hermes', label: 'Hermes Agent on devbox', base_url: 'http://192.168.1.20:8642', has_key: true, capabilities: HERMES, ...noteFor('hermes'), codex: null, acp: null },
-	{ id: 'b2', kind: 'open_ai', label: 'Ollama', base_url: 'http://localhost:11434/v1', has_key: false, capabilities: OPENAI, ...noteFor('open_ai'), codex: null, acp: null },
-	{ id: 'b3', kind: 'codex', label: 'ChatGPT', base_url: '', has_key: false, capabilities: CODEX, ...noteFor('codex'), codex: codexStatus(''), acp: null },
-	{ id: 'b4', kind: 'acp', label: 'opencode', base_url: '', has_key: false, capabilities: ACP, ...noteFor('acp'), codex: null, acp: agentView('opencode', 'opencode', '') },
+	{ id: 'b1', kind: 'hermes', label: 'Hermes Agent on devbox', base_url: 'http://192.168.1.20:8642', has_key: true, capabilities: HERMES, ...noteFor('hermes'), codex: null, claude: null, acp: null },
+	{ id: 'b2', kind: 'open_ai', label: 'Ollama', base_url: 'http://localhost:11434/v1', has_key: false, capabilities: OPENAI, ...noteFor('open_ai'), codex: null, claude: null, acp: null },
+	{ id: 'b3', kind: 'codex', label: 'ChatGPT', base_url: '', has_key: false, capabilities: CODEX, ...noteFor('codex'), codex: codexStatus(''), claude: null, acp: null },
+	{ id: 'b4', kind: 'acp', label: 'opencode', base_url: '', has_key: false, capabilities: ACP, ...noteFor('acp'), codex: null, claude: null, acp: agentView('opencode', 'opencode', '') },
 	{
 		id: 'b5',
 		kind: 'acp',
@@ -322,11 +384,29 @@ const backends: BackendView[] = [
 		capabilities: ACP,
 		...noteFor('acp'),
 		codex: null,
+		claude: null,
 		acp: agentView('other', 'Workshop agent', '/opt/workshop/bin/workshop-agent --acp')
+	},
+	{
+		id: 'b6',
+		kind: 'claude_code',
+		label: 'Claude Code',
+		base_url: '',
+		has_key: false,
+		capabilities: CLAUDE,
+		...noteFor('claude_code'),
+		codex: null,
+		claude: claudeStatus(''),
+		acp: null
 	}
-].filter((b) => b.kind !== 'codex' || codexMode() === 'ready') as BackendView[];
+]
+	.filter((b) => b.kind !== 'codex' || codexMode() === 'ready')
+	.filter((b) => b.kind !== 'claude_code' || claudeMode() === 'ready' || claudeMode() === 'metered') as BackendView[];
+
+const hasClaude = () => backends.some((b) => b.kind === 'claude_code');
 
 const CODEX_PLACE: CodexSettings = { folder: '/work/garden-site', access: 'change', effort: 'medium' };
+const CLAUDE_PLACE: CodexSettings = { folder: '/work/recipe-box', access: 'read', effort: '' };
 
 function bot(id: string, name: string, title: string, state: RunState, sinceMs: number, detail: string | null, backend = 'b1'): BotView {
 	const b = backends.find((x) => x.id === backend) ?? { kind: 'codex', label: 'ChatGPT' };
@@ -345,11 +425,18 @@ function bot(id: string, name: string, title: string, state: RunState, sinceMs: 
 		density: 'desk',
 		backend,
 		backend_label: b.label,
-		model: b.kind === 'hermes' || b.kind === 'acp' ? null : b.kind === 'codex' ? 'gpt-6.2-sol' : 'llama3.2',
+		model:
+			b.kind === 'hermes' || b.kind === 'acp'
+				? null
+				: b.kind === 'codex'
+					? 'gpt-6.2-sol'
+					: b.kind === 'claude_code'
+						? 'default'
+						: 'llama3.2',
 		role: '',
 		look: name,
 		steers: b.kind !== 'open_ai' && b.kind !== 'acp',
-		codex: b.kind === 'codex' ? { ...CODEX_PLACE } : null,
+		codex: b.kind === 'codex' ? { ...CODEX_PLACE } : b.kind === 'claude_code' ? { ...CLAUDE_PLACE } : null,
 		agent: b.kind === 'acp' ? { folder: '', options: {} } : null,
 		handle: ''
 	};
@@ -370,8 +457,15 @@ const bots: BotView[] = [
 		look: '~heather~curl~Bramble',
 		model: 'opencode/big-pickle',
 		agent: { folder: '/work/seed-catalogue', options: { model: 'opencode/big-pickle', mode: 'build' } }
+	},
+	{
+		...bot('sorrel', 'Sorrel', 'Scale the soup recipes', 'waiting', 2 * MINUTE, 'wants to run a command in its folder.', 'b6'),
+		role: 'Keeps the family recipe box in order',
+		look: '~bluebell~bud~Sorrel'
 	}
-].filter((b) => b.backend !== 'b3' || codexMode() === 'ready');
+]
+	.filter((b) => b.backend !== 'b3' || codexMode() === 'ready')
+	.filter((b) => b.backend !== 'b6' || hasClaude());
 
 const ago = (minutes: number) => now() - minutes * MINUTE;
 const HOUR = 60;
@@ -600,6 +694,64 @@ const sessions: Record<string, Session> = {
 		seq: 0,
 		draft: '',
 		timers: []
+	},
+	'sorrel-c0': {
+		...base('sorrel', 9, 2),
+		items: [
+			you('m1', 9, 'Scale the three soup recipes in soups/ from four servings to ten, and keep the old ones as they are.'),
+			{
+				kind: 'message',
+				id: 'm2',
+				author: 'bot',
+				at_ms: ago(8),
+				text: 'I’ll look at how the recipes are written first.',
+				reasoning: 'If the quantities are plain numbers, a small script can scale them all the same way.',
+				attachments: []
+			},
+			{
+				kind: 'tools',
+				id: 't1',
+				calls: [
+					{
+						id: 'c1',
+						name: 'search',
+						input: '*.md in soups',
+						status: 'ok',
+						summary: '',
+						output: 'soups/leek-and-potato.md\nsoups/minestrone.md\nsoups/pea-and-mint.md',
+						started_at_ms: ago(8),
+						finished_at_ms: ago(8) + 200
+					},
+					{
+						id: 'c2',
+						name: 'read',
+						input: 'soups/minestrone.md',
+						status: 'ok',
+						summary: '',
+						output: '',
+						started_at_ms: ago(7),
+						finished_at_ms: ago(7) + 150
+					}
+				]
+			},
+			{
+				kind: 'message',
+				id: 'm3',
+				author: 'bot',
+				at_ms: ago(3),
+				text: 'Each recipe lists its quantities in a table, so I’ll write the scaled copies beside the originals as `*-for-ten.md` with a short script.',
+				reasoning: '',
+				attachments: []
+			}
+		],
+		request: {
+			id: 'r9',
+			kind: 'approval',
+			summary: 'wants to run a command in its folder. Write scaled copies of the soup recipes.',
+			command: 'python3 scripts/scale.py soups --from 4 --to 10',
+			choices: ['once', 'session', 'deny'],
+			at_ms: ago(2)
+		}
 	},
 	'bramble-c0': {
 		...base('bramble', 12, 1),
@@ -1183,6 +1335,7 @@ function priceKey(session: string): string | null {
 	if (!b) return null;
 	if (backends.find((x) => x.id === b.backend)?.kind === 'codex') return b.model ?? 'codex';
 	if (backends.find((x) => x.id === b.backend)?.kind === 'acp') return b.model ?? 'agent';
+	if (backends.find((x) => x.id === b.backend)?.kind === 'claude_code') return b.model ?? 'claude-code';
 	if (b.model) return b.model;
 	return backends.find((x) => x.id === b.backend)?.kind === 'hermes' ? 'hermes-agent' : null;
 }
@@ -1204,9 +1357,11 @@ function recordUsage(session: string, atMs: number, input: number, output: numbe
 			? reported === null
 				? { type: 'subscription' }
 				: { type: 'known', micros: reported, billing: 'metered' }
-			: kind === 'codex'
+			: kind === 'codex' || (kind === 'claude_code' && claudeMode() !== 'metered')
 				? { type: 'subscription' }
-				: costOf(model, counts);
+				: kind === 'claude_code'
+					? { type: 'known', micros: reported ?? 0, billing: 'metered' }
+					: costOf(model, counts);
 	const turn = { at_ms: atMs, model, usage: counts, cost, amount_text: cost.type === 'known' ? usd(cost.micros) : null };
 	(usage[session] ??= []).unshift(turn);
 }
@@ -1228,6 +1383,8 @@ recordUsage('bramble-c0', ago(9), 14_210, 388, 21_000);
 recordUsage('bramble-c0', ago(4), 19_870, 512);
 if (codexMode() === 'ready') recordUsage('rowan-c0', ago(5), 18_940, 212);
 else delete sessions['rowan-c0'];
+if (hasClaude()) recordUsage('sorrel-c0', ago(6), 24_310, 296, 41_200);
+else delete sessions['sorrel-c0'];
 
 function spend(turns: TurnUsageView[]) {
 	let known = 0;
@@ -1879,7 +2036,10 @@ function redoTurn(session: string, edited: string | null, ids: string[] | null) 
 					return entry.attachment;
 				});
 	const allowed = lastTurnOf(session);
-	if (!(text === null ? allowed.try_again : allowed.edit)) fail('invalid', kindOf(b) === 'codex' ? CODEX_KEEPS : kindOf(b) === 'acp' ? AGENT_KEEPS : HERMES_KEEPS);
+	if (!(text === null ? allowed.try_again : allowed.edit)) {
+		const kind = kindOf(b);
+		fail('invalid', kind === 'codex' ? CODEX_KEEPS : kind === 'claude_code' ? CLAUDE_KEEPS : kind === 'acp' ? AGENT_KEEPS : HERMES_KEEPS);
+	}
 	const first = !s.continued && !s.items.slice(0, at).some(isYou);
 	// A failed Hermes turn the server saw stays, and the same message goes again.
 	if (kindOf(b) === 'open_ai' || !s.accepted || first) {
@@ -2419,6 +2579,12 @@ function probe(kind: BackendKind, baseUrl: string): Probe {
 		if (!status.signed_in) fail('invalid', "Codex isn't signed in to ChatGPT. Sign in from the backend's settings in Backends.");
 		return { models: CODEX_MODELS.map((m) => m.id), version: status.version };
 	}
+	if (kind === 'claude_code') {
+		const status = claudeStatus(baseUrl);
+		if (!status.found) fail('invalid', "Mosspit can't find Claude Code on this computer. Install it, or say where it is, then try again.");
+		if (!status.signed_in) fail('invalid', CLAUDE_SIGNED_OUT);
+		return { models: status.models.map((m) => m.id), version: status.version };
+	}
 	const address = baseUrl.trim();
 	if (!address) fail('invalid', 'Enter the backend’s address.');
 	if (address.includes('fail')) fail('unreachable', `Couldn't reach ${address}: the connection was refused.`);
@@ -2694,6 +2860,12 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 				if (!acpStatus(agent, args.baseUrl as string, label).found) {
 					fail('invalid', `Mosspit can't find ${known?.name ?? 'that program'} on this computer. Install it, or say where it is, then try again.`);
 				}
+			} else if (kind === 'claude_code') {
+				if (updateMode() === 'flatpak') fail('unsupported', CLAUDE_SANDBOXED);
+				if (hasClaude()) fail('invalid', 'Mosspit already has a Claude Code backend, and one is all it needs.');
+				if (!claudeStatus(args.baseUrl as string).found) {
+					fail('invalid', "Mosspit can't find Claude Code on this computer. Install it, or say where it is, then try again.");
+				}
 			} else if (kind === 'codex') {
 				if (backends.some((b) => b.kind === 'codex')) fail('invalid', 'Mosspit already has a ChatGPT backend, and one is all it needs.');
 				if (!codexStatus(args.baseUrl as string).found) {
@@ -2708,9 +2880,11 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 				label,
 				base_url: (args.baseUrl as string).trim(),
 				has_key: Boolean(args.key),
-				capabilities: kind === 'hermes' ? HERMES : kind === 'codex' ? CODEX : kind === 'acp' ? ACP : OPENAI,
+				capabilities:
+					kind === 'hermes' ? HERMES : kind === 'codex' ? CODEX : kind === 'claude_code' ? CLAUDE : kind === 'acp' ? ACP : OPENAI,
 				...noteFor(kind),
 				codex: kind === 'codex' ? codexStatus(args.baseUrl as string) : null,
+				claude: kind === 'claude_code' ? claudeStatus(args.baseUrl as string) : null,
 				acp: kind === 'acp' ? agentView(agent, label, args.baseUrl as string) : null
 			};
 			backends.push(view);
@@ -2778,7 +2952,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 				role,
 				look: ((args.look as string) ?? '').trim() || name,
 				steers: b.kind !== 'open_ai' && b.kind !== 'acp',
-				codex: b.kind === 'codex' ? checkedPlace(args.codex as CodexSettings | null) : null,
+				codex: b.kind === 'codex' || b.kind === 'claude_code' ? checkedPlace(args.codex as CodexSettings | null) : null,
 				agent: b.kind === 'acp' ? checkedAgent(args.agent as AgentSettings | null) : null,
 				handle: checkedHandle(b, (args.handle as string) ?? '')
 			};
@@ -2799,7 +2973,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 				if (!model) fail('invalid', 'Choose a model for the bot.');
 				b.model = model;
 			}
-			if (kind === 'codex') {
+			if (kind === 'codex' || kind === 'claude_code') {
 				b.model = ((args.model as string | null) ?? '').trim() || null;
 				if (args.codex) b.codex = checkedPlace(args.codex as CodexSettings);
 			}
@@ -3254,6 +3428,25 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 		case 'codex_models':
 			await wait(400);
 			return structuredClone(CODEX_MODELS);
+		case 'claude_status':
+			await wait(500);
+			if (updateMode() === 'flatpak') fail('unsupported', CLAUDE_SANDBOXED);
+			return checkClaude(args.path as string);
+		case 'claude_check': {
+			const b = backends.find((x) => x.id === args.backend);
+			if (!b) fail('not_found', 'That backend no longer exists.');
+			b.claude = claudeStatus(b.base_url);
+			emit({ type: 'backends', backends: structuredClone(backends) });
+			return structuredClone(b);
+		}
+		case 'claude_models': {
+			await wait(400);
+			const b = backends.find((x) => x.id === args.backend);
+			if (!b) fail('not_found', 'That backend no longer exists.');
+			const status = claudeStatus(b.base_url);
+			if (!status.signed_in) fail('invalid', CLAUDE_SIGNED_OUT);
+			return status.models;
+		}
 		case 'acp_status':
 			await wait(500);
 			if (updateMode() === 'flatpak') fail('unsupported', AGENTS_SANDBOXED);

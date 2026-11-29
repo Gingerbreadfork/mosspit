@@ -57,7 +57,7 @@ look: string,
  */
 steers: boolean, 
 /**
- * Where a bot on Codex works and what it may do. None on other backends.
+ * Where a bot on Codex or Claude Code works and what it may do. None on other backends.
  */
 codex: CodexSettings | null, 
 /**

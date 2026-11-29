@@ -74,7 +74,7 @@ async fn live(kind: BackendKind) -> Option<Live> {
     let prefix = match kind {
         BackendKind::Hermes => "MOSSPIT_LIVE_HERMES",
         BackendKind::OpenAi => "MOSSPIT_LIVE_CHAT",
-        BackendKind::Codex | BackendKind::Acp => return None,
+        BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => return None,
     };
     let Ok(base_url) = std::env::var(format!("{prefix}_URL")) else {
         eprintln!("{prefix}_URL is not set, so there is no server to check");
@@ -98,6 +98,7 @@ async fn live(kind: BackendKind) -> Option<Live> {
         interview_timeout: Duration::from_secs(120),
         codex: mosspit_core::engine::CodexSetup::off(),
         acp: mosspit_core::engine::AcpSetup::off(),
+        claude: mosspit_core::engine::ClaudeSetup::off(),
     })
     .unwrap();
     let backend = engine

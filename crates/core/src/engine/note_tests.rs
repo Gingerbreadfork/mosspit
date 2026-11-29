@@ -162,7 +162,7 @@ async fn a_try_out_is_sent_its_backends_note_with_the_draft() {
         let server = FakeServer::start().await;
         let rig = rig();
         let bot = match kind {
-            BackendKind::Codex | BackendKind::Acp => {
+            BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
                 unreachable!("Codex and the agents have their own tests")
             }
             BackendKind::OpenAi => rig.chat_bot_with_instructions(&server).await,
@@ -184,7 +184,7 @@ async fn a_try_out_is_sent_its_backends_note_with_the_draft() {
             agent: None,
         };
         match kind {
-            BackendKind::Codex | BackendKind::Acp => {
+            BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
                 unreachable!("Codex and the agents have their own tests")
             }
             BackendKind::OpenAi => server.enqueue(reply("Bonjour", 1, 1)),
@@ -199,7 +199,7 @@ async fn a_try_out_is_sent_its_backends_note_with_the_draft() {
             "Answer in French.",
         );
         let sent = match kind {
-            BackendKind::Codex | BackendKind::Acp => {
+            BackendKind::Codex | BackendKind::ClaudeCode | BackendKind::Acp => {
                 unreachable!("Codex and the agents have their own tests")
             }
             BackendKind::OpenAi => systems(&server).remove(0),

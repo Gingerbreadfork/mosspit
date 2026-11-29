@@ -5,9 +5,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosspit_core::adapters::acp::agent_launcher;
+use mosspit_core::adapters::claude::{self, NoClaude};
 use mosspit_core::adapters::codex::{Launcher, NO_CODEX, codex_launcher};
 use mosspit_core::adapters::local::transport::NoProgram;
-use mosspit_core::engine::{AcpSetup, AgentLaunch, CodexSetup, Engine, EngineConfig, Sink};
+use mosspit_core::engine::{
+    AcpSetup, AgentLaunch, ClaudeSetup, CodexSetup, Engine, EngineConfig, Sink,
+};
 use mosspit_core::keys::SystemKeys;
 use mosspit_core::schedule::system_zone;
 use mosspit_core::store::{ProfileLock, Store};
@@ -23,7 +26,8 @@ const DATABASE_FILE: &str = "mosspit.db";
 pub const SCHEDULER_LOCK: &str = "mosspit.db.schedules.lock";
 /// Beside the database. Only the copy of Mosspit holding it opens the database.
 const PROFILE_LOCK: &str = "mosspit.db.lock";
-/// Beside the database. Each bot on Codex without a folder of its own gets one in here.
+/// Beside the database. Each bot on Codex or Claude Code without a folder of its own gets one
+/// in here.
 const BOT_FOLDERS: &str = "folders";
 
 /// The engine and the sink it reports to, held as Tauri state.
@@ -99,6 +103,11 @@ impl Core {
                 launcher: Arc::new(agent),
                 stop_grace: Duration::from_secs(5),
             },
+            claude: ClaudeSetup {
+                launcher: Arc::new(claude_code),
+                idle: Duration::from_secs(10 * 60),
+                stop_wait: Duration::from_secs(5),
+            },
         })
         .map_err(|error| {
             StartError::Failed(format!("couldn't start the session engine: {error}"))
@@ -155,6 +164,16 @@ fn agent(launch: AgentLaunch) -> Arc<dyn Launcher> {
         Arc::new(NoProgram(crate::flatpak::NO_AGENTS))
     } else {
         Arc::new(agent_launcher(launch))
+    }
+}
+
+/// Finds Claude Code where the person said, or where it usually is. A sandboxed copy of
+/// Mosspit never finds it.
+fn claude_code(given: &str) -> Arc<dyn claude::Launcher> {
+    if crate::flatpak::app_id().is_some() {
+        Arc::new(NoClaude)
+    } else {
+        Arc::new(claude::ProcessLauncher::new(given))
     }
 }
 

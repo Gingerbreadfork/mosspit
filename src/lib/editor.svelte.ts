@@ -1,7 +1,17 @@
 // The bot editor's draft: identity, backend and model, and how it compares with what is saved.
 
 import { chosenModel, chosenOptions, sameOptions } from './agents';
-import { app, editBot, getIdentity, loadAgentOptions, loadCodexModels, loadModels, newBot } from './app.svelte';
+import {
+	app,
+	editBot,
+	getIdentity,
+	loadAgentOptions,
+	loadClaudeModels,
+	loadCodexModels,
+	loadModels,
+	newBot
+} from './app.svelte';
+import { asModels, effortFor as claudeEffortFor } from './claude';
 import { effortFor } from './codex';
 import type {
 	Access,
@@ -46,13 +56,13 @@ export class BotDraft {
 	models = $state<string[]>([]);
 	loadingModels = $state(false);
 	modelError = $state('');
-	/** The models a ChatGPT backend offers, with their names and efforts. */
+	/** The models a ChatGPT or Claude Code backend offers, with their names and efforts. */
 	codexModels = $state<CodexModel[]>([]);
-	/** Where a bot on Codex or an agent works, empty for its own folder. */
+	/** Where a bot on Codex, Claude Code or an agent works, empty for its own folder. */
 	folder = $state('');
 	access = $state<Access>('read');
 	effort = $state('');
-	/** What is saved of the bot's place on Codex, when editing. */
+	/** What is saved of the bot's place on Codex or Claude Code, when editing. */
 	savedCodex = $state<CodexSettings | null>(null);
 	/** The options an agent backend offers its sessions. */
 	agentOptions = $state<AgentOption[]>([]);
@@ -75,6 +85,9 @@ export class BotDraft {
 	/** Hermes picks its own model, and an agent offers its model among its options. */
 	needsModel = $derived(this.backend !== undefined && this.backend.kind !== 'hermes' && this.backend.kind !== 'acp');
 	isCodex = $derived(this.backend?.kind === 'codex');
+	isClaude = $derived(this.backend?.kind === 'claude_code');
+	/** Whether the bot works in a folder with one of the two choices of what it may do there. */
+	hasPlace = $derived(this.isCodex || this.isClaude);
 	isAgent = $derived(this.backend?.kind === 'acp');
 	/** The agent's own name, for a bot on an agent. */
 	agentName = $derived(this.backend?.acp?.name || 'The agent');
@@ -94,9 +107,9 @@ export class BotDraft {
 	});
 	codexModel = $derived(this.codexModels.find((m) => m.id === this.model));
 	codexSettings = $derived<CodexSettings>({ folder: this.folder, access: this.access, effort: this.effort });
-	/** Whether what the bot may do on Codex differs from what is saved. */
+	/** Whether what the bot may do on Codex or Claude Code differs from what is saved. */
 	codexChanged = $derived(
-		this.isCodex &&
+		this.hasPlace &&
 			this.savedCodex !== null &&
 			(this.folder !== this.savedCodex.folder || this.access !== this.savedCodex.access || this.effort !== this.savedCodex.effort)
 	);
@@ -190,7 +203,9 @@ export class BotDraft {
 		if (!this.needsModel) return;
 		this.loadingModels = true;
 		try {
-			const codex = this.backend?.kind === 'codex' ? await loadCodexModels(id) : null;
+			const kind = this.backend?.kind;
+			const codex =
+				kind === 'codex' ? await loadCodexModels(id) : kind === 'claude_code' ? asModels(await loadClaudeModels(id)) : null;
 			const list = codex ? codex.map((m) => m.id) : await loadModels(id);
 			if (id !== this.backendId) return;
 			this.codexModels = codex ?? [];
@@ -198,7 +213,7 @@ export class BotDraft {
 			const current = editing ? this.model : keep;
 			this.models = current && !list.includes(current) ? [current, ...list] : list;
 			if (!editing) this.model = keep || (list[0] ?? '');
-			if (codex) this.effort = effortFor(this.codexModel, this.effort);
+			if (codex) this.effort = this.effortFor();
 			if (this.models.length === 0) this.modelError = 'This backend offers no models.';
 		} catch (e) {
 			if (id !== this.backendId) return;
@@ -239,7 +254,11 @@ export class BotDraft {
 
 	/** Keeps the thinking effort when the new model has it, and starts on its default otherwise. */
 	modelChanged() {
-		if (this.isCodex) this.effort = effortFor(this.codexModel, this.effort);
+		if (this.hasPlace) this.effort = this.effortFor();
+	}
+
+	private effortFor(): string {
+		return this.isClaude ? claudeEffortFor(this.codexModel, this.effort) : effortFor(this.codexModel, this.effort);
 	}
 
 	pickLook(look: string) {
@@ -302,7 +321,7 @@ export class BotDraft {
 	async save() {
 		const model = this.sentModel;
 		const identity = { role: this.role, instructions: this.instructions, look: this.face };
-		const codex = this.isCodex ? { ...this.codexSettings } : null;
+		const codex = this.hasPlace ? { ...this.codexSettings } : null;
 		const agent = this.isAgent ? { folder: this.folder, options: { ...this.agentSettings.options } } : null;
 		if (this.mode === 'new') await newBot(this.backendId, this.handle, this.name, model, identity, codex, agent);
 		else if (this.bot) await editBot(this.bot, this.handle, this.name, model, identity, codex, agent);

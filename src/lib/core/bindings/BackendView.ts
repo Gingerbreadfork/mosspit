@@ -3,6 +3,7 @@ import type { AgentBackendView } from "./AgentBackendView";
 import type { BackendId } from "./BackendId";
 import type { BackendKind } from "./BackendKind";
 import type { Capabilities } from "./Capabilities";
+import type { ClaudeStatus } from "./ClaudeStatus";
 import type { CodexStatus } from "./CodexStatus";
 
 /**
@@ -21,6 +22,10 @@ note: string, note_default: string,
  * What Mosspit last found of Codex and the account, for a Codex backend.
  */
 codex: CodexStatus | null, 
+/**
+ * What Mosspit last found of Claude Code and the account, for a Claude Code backend.
+ */
+claude: ClaudeStatus | null, 
 /**
  * The agent and what Mosspit last found of it, for an agent backend.
  */

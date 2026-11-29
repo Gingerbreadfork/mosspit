@@ -660,6 +660,25 @@ pub fn codex_checked(
     );
 }
 
+/// What Mosspit found of Claude Code: whether it is on this computer, its version, whether it
+/// is signed in, and the plan, a word from a fixed list or "per_token".
+pub fn claude_checked(
+    found: bool,
+    version: Option<&Version>,
+    signed_in: Option<bool>,
+    plan: Option<&'static str>,
+) {
+    info!(
+        target: area::BACKEND,
+        kind = "claude_code",
+        found,
+        claude_code_version = version.map(Version::as_str),
+        signed_in,
+        plan,
+        "checked"
+    );
+}
+
 /// After a restart, how many running turns were followed again and how many were cut short.
 pub fn recovered(picked_up: usize, cut_short: usize) {
     info!(
@@ -1221,6 +1240,7 @@ fn kind_name(kind: BackendKind) -> &'static str {
         BackendKind::Hermes => "hermes",
         BackendKind::OpenAi => "openai",
         BackendKind::Codex => "codex",
+        BackendKind::ClaudeCode => "claude_code",
         BackendKind::Acp => "acp",
     }
 }

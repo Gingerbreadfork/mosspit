@@ -34,7 +34,7 @@
 		if (!message || running || why) return;
 		text = '';
 		const model = draft.sentModel;
-		const codex = draft.isCodex ? { ...draft.codexSettings } : null;
+		const codex = draft.hasPlace ? { ...draft.codexSettings } : null;
 		const agent = draft.isAgent ? { folder: draft.folder, options: { ...draft.agentSettings.options } } : null;
 		const ok = await sendTrial(
 			draft.backendId,

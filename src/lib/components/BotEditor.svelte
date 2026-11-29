@@ -69,7 +69,7 @@
 		const on = runsOn(
 			draft.backendId,
 			draft.sentModel,
-			draft.isCodex ? draft.codexSettings : null,
+			draft.hasPlace ? draft.codexSettings : null,
 			draft.isAgent ? draft.agentSettings : null
 		);
 		if (trial.id && trial.on !== on) untrack(resetTrial);

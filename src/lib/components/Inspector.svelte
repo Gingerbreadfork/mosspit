@@ -96,8 +96,13 @@
 
 	type Tab = 'Runs' | 'History' | 'Cost' | 'Requests' | 'About';
 
-	/** A bot on a ChatGPT subscription, whose turns the plan covers. */
-	const onPlan = $derived(backend?.kind === 'codex');
+	/** A bot on a Claude Code account that pays per token has no plan to cover its turns. */
+	const claudePlan = $derived(
+		backend?.kind === 'claude_code' && turns.length > 0 && turns.every((turn) => turn.cost.type === 'subscription')
+	);
+	/** A bot on a ChatGPT subscription or a Claude plan, whose turns the plan covers. */
+	const onPlan = $derived(backend?.kind === 'codex' || claudePlan);
+	const planName = $derived(backend?.kind === 'codex' ? 'ChatGPT' : 'Claude');
 	/** The agent a bot runs on, whose own plan or billing covers the turns it reports no price for. */
 	const agent = $derived(backend?.kind === 'acp' ? backend.acp : null);
 	const agentName = $derived(agent?.name || 'The agent');
@@ -280,7 +285,7 @@
 				{/if}
 			{:else}
 				{#if onPlan}
-					<p class="total">Included in your ChatGPT plan.</p>
+					<p class="total">Included in your {planName} plan.</p>
 				{:else if agent}
 					{#if total && prefs.showPrices && total.known > 0}
 						<p class="total" class:paired={showBotTotal && allTotal !== null}>{spendText('Total', total)}</p>
@@ -489,7 +494,7 @@
 									<span class="mono address">{commandLine(backend.acp.command)}</span>
 								</span>
 							{/if}
-						{:else if backend.kind !== 'codex'}
+						{:else if backend.kind !== 'codex' && backend.kind !== 'claude_code'}
 							<span class="line">
 								<span class="mono address">{backend.base_url}</span>
 								{#if isUnencrypted(backend.base_url)}
