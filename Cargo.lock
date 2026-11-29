@@ -2592,7 +2592,7 @@ dependencies = [
 
 [[package]]
 name = "mosspit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gtk",
  "mosspit-core",
@@ -2613,7 +2613,7 @@ dependencies = [
 
 [[package]]
 name = "mosspit-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "eventsource-stream",
