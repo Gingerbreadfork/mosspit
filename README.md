@@ -7,6 +7,8 @@ A desktop app for keeping several AI bots and talking to each of them, on your o
 
 Each bot is a small moss ball, and its face shows what it is doing. A bot waiting on you wears a ring. One that is thinking bobs under a few bubbles, one running a tool gets on with it, one that is stuck frowns, one that is done smiles, and one at rest sleeps. A glance at the list tells you which bot needs you.
 
+The faces move while you are using Mosspit and settle when you are not. **Settings** has a **Faces** choice if you would rather they always move, or move in small steps, which asks less of the processor.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/main-window-dark.webp">
   <img alt="The main window. Reed, a bot that fixes flaky tests, is waiting for permission to push a branch. The list on the left shows the other bots working, stuck and resting." src="docs/screenshots/main-window-light.webp">
