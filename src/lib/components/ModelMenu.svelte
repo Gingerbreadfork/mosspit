@@ -4,16 +4,18 @@
 	import { defaultLabel } from '$lib/agents';
 	import { asModels } from '$lib/claude';
 	import type { AgentOption, BotView, CommandError } from '$lib/core/index';
-	import { chipLabel, startingModel, withModel, withOwn, type ModelChoice } from '$lib/model-menu';
+	import { chipLabel, chipParts, startingModel, withModel, withOwn, type ModelChoice } from '$lib/model-menu';
 	import { askNames, learnNames, modelName } from '$lib/model-names.svelte';
 
 	interface Props {
 		bot: BotView;
 		/** Opens the bot's editor, for everything the menu leaves out. Without it the chip only says where the bot runs. */
 		onedit?: () => void;
+		/** Called once a change is saved and the menu has closed, to put the cursor back in the text. */
+		onchanged?: () => void;
 	}
 
-	let { bot, onedit }: Props = $props();
+	let { bot, onedit, onchanged }: Props = $props();
 
 	const id = $props.id();
 	let open = $state(false);
@@ -33,6 +35,7 @@
 	const backend = $derived(app.backends.find((b) => b.id === backendId));
 	const home = $derived(app.backends.find((b) => b.id === bot.backend));
 	const label = $derived(chipLabel(bot, home?.kind, modelName(home, bot.model)));
+	const parts = $derived(chipParts(bot, home?.kind, modelName(home, bot.model)));
 
 	$effect(() => askNames(home));
 	const kind = $derived(backend?.kind);
@@ -97,7 +100,8 @@
 			const own = backendId === bot.backend ? (bot.agent?.options ?? {}) : {};
 			const options = kind === 'acp' && option ? withModel(option, model, own) : null;
 			await moveBot(bot.id, backendId, model || null, options);
-			close(true);
+			close(!onchanged);
+			onchanged?.();
 		} catch (e) {
 			error = (e as CommandError).message;
 		} finally {
@@ -124,6 +128,10 @@
 
 <svelte:window {onpointerdown} />
 
+{#snippet words()}
+	<span class="words"><span class="lead">{parts.lead}</span>{#if parts.on}<span class="on">&nbsp;on {parts.on}</span>{/if}</span>
+{/snippet}
+
 <!-- Esc closes the menu from the chip or from anything in it. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="wrap" bind:this={wrap} {onkeydown}>
@@ -138,10 +146,11 @@
 			aria-label="Runs on {label}. Change the backend or model"
 			onclick={toggle}
 		>
-			{label}
+			{@render words()}
+			<svg class="opens" viewBox="0 0 8 5" aria-hidden="true"><path d="M1 1l3 3 3-3" /></svg>
 		</button>
 	{:else}
-		<span class="chip still">{label}</span>
+		<span class="chip still" title={label}>{@render words()}</span>
 	{/if}
 	{#if open}
 		<div class="menu" id="{id}-menu" role="dialog" aria-label="Backend and model">
@@ -192,42 +201,72 @@
 </div>
 
 <style>
+	/* The chip gives way to what sits beside it, down to its first few words. The menu is placed
+	   against the message box, which holds the chip. */
 	.wrap {
-		position: relative;
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		min-width: 0;
+		flex: 0 1000000 auto;
+		min-width: 10ch;
 	}
 
 	.chip {
-		border: 1px solid var(--rule);
-		border-radius: var(--radius-s);
-		padding: 0 7px;
-		color: inherit;
-		font-size: inherit;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+		min-height: var(--target);
+		padding: 0 6px;
+		border-radius: var(--radius-m);
+		color: var(--quiet);
+		font-size: var(--text-s);
 		white-space: nowrap;
+	}
+
+	.words {
+		display: flex;
+		min-width: 0;
+	}
+
+	.lead,
+	.on {
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 
-	.chip.still {
-		border-color: transparent;
-		padding-inline: 0;
+	/* The backend is cut before the model. */
+	.lead {
+		flex: 0 1 auto;
+	}
+
+	.on {
+		flex: 0 1000 auto;
+		color: var(--faint);
+	}
+
+	.opens {
+		flex: none;
+		width: 8px;
+		height: 5px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.4;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
 	button.chip:hover,
 	.chip[aria-expanded='true'] {
-		border-color: var(--control);
+		background: var(--hover);
 		color: var(--ink);
 	}
 
-	/* Opens above the chip, over the conversation, so nothing below it moves. */
+	/* Opens above the message box, over the conversation, so nothing below it moves. */
 	.menu {
 		position: absolute;
-		bottom: calc(100% + 8px);
-		left: 0;
+		bottom: calc(100% + 6px);
+		left: -1px;
 		z-index: 5;
 		display: flex;
 		flex-direction: column;
@@ -235,10 +274,11 @@
 		width: min(320px, calc(100vw - 32px));
 		padding: 12px;
 		border: 1px solid var(--control);
-		border-radius: var(--radius-m);
+		border-radius: var(--radius-l);
 		background: var(--panel);
 		color: var(--ink);
 		font-size: var(--text);
+		cursor: auto;
 	}
 
 	.field {
@@ -299,5 +339,13 @@
 		background: var(--moss);
 		color: var(--on-moss);
 		font-weight: 600;
+	}
+
+	/* Until something has changed it looks as Send does with nothing to send. */
+	.action:disabled {
+		border-color: var(--rule);
+		background: none;
+		color: var(--faint);
+		opacity: 1;
 	}
 </style>

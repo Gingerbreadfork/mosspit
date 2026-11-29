@@ -17,9 +17,22 @@ export function chipLabel(
 	kind?: BackendKind,
 	name?: string
 ): string {
+	const { lead, on } = chipParts(bot, kind, name);
+	return on ? `${lead} on ${on}` : lead;
+}
+
+/**
+ * The chip's words in two parts: what leads, the model or else the backend, and the backend it
+ * runs on when the model leads. The second part is the one cut short when room runs out.
+ */
+export function chipParts(
+	bot: Pick<BotView, 'model' | 'backend_label'>,
+	kind?: BackendKind,
+	name?: string
+): { lead: string; on: string } {
 	const model = kind === 'hermes' || (kind === 'claude_code' && bot.model === 'default') ? null : bot.model;
-	if (!model) return bot.backend_label;
-	return bot.backend_label ? `${name || model} on ${bot.backend_label}` : name || model;
+	if (!model) return { lead: bot.backend_label, on: '' };
+	return { lead: name || model, on: bot.backend_label };
 }
 
 /**

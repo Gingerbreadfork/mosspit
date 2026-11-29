@@ -78,14 +78,16 @@
 {/if}
 
 <style>
+	/* Images and files are tiles of one height; a file says its name over its size. */
 	.tray {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 6px;
-		margin: 0 0 8px;
+		gap: 8px;
+		margin: 2px 0 10px;
 		padding: 0;
 		list-style: none;
+		cursor: default;
 	}
 
 	.item {
@@ -95,21 +97,22 @@
 
 	.open {
 		display: flex;
-		align-items: center;
-		gap: 6px;
-		max-width: 100%;
-		height: var(--row-s);
-		padding: 0 10px;
+		flex-direction: column;
+		justify-content: center;
+		align-items: flex-start;
+		max-width: min(100%, 240px);
+		height: 48px;
+		padding: 0 12px;
 		border: 1px solid var(--rule);
 		border-radius: var(--radius-m);
 		background: var(--surface);
 		font-size: var(--text-s);
-		transition: border-color 120ms var(--ease);
+		line-height: 18px;
+		text-align: left;
 	}
 
 	.image .open {
 		width: 48px;
-		height: 48px;
 		padding: 0;
 		overflow: hidden;
 	}
@@ -118,21 +121,24 @@
 		border-color: var(--control);
 	}
 
-	.name {
-		min-width: 0;
+	.name,
+	.size {
+		max-width: 100%;
 		overflow: hidden;
 		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.name {
 		color: var(--ink);
 	}
 
 	.size {
-		flex: none;
 		color: var(--faint);
 	}
 
 	.reading {
 		cursor: default;
-		border-style: dashed;
 	}
 
 	.reading .name {
@@ -147,8 +153,8 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		width: 18px;
-		height: 18px;
+		width: 20px;
+		height: 20px;
 		border: 1px solid var(--control);
 		border-radius: var(--radius-s);
 		background: var(--panel);
@@ -156,7 +162,6 @@
 		font-size: 13px;
 		line-height: 1;
 		opacity: 0;
-		transition: opacity 120ms var(--ease);
 	}
 
 	.item:hover .remove,

@@ -20,6 +20,7 @@
 	import { alive } from '$lib/critter/alive.svelte';
 	import Critter from '$lib/critter/Critter.svelte';
 	import { copyText, editingNote, lastMessage, lastReply, tryAgainWarning } from '$lib/last-turn';
+	import { workingHint } from '$lib/composer';
 	import { ruleInLine } from '$lib/schedules';
 	import { moodOf } from '$lib/types';
 	import { faces } from '$lib/ui.svelte';
@@ -179,21 +180,22 @@
 
 	const active = $derived(bot.state === 'thinking' || bot.state === 'tool' || bot.state === 'waiting');
 
-	// While the bot works, the hint says what Enter will do. A message is held for the next turn
-	// when the backend can't take it now, when it carries an image, or behind one already held.
-	const hint = $derived.by(() => {
-		if (editing) return 'Enter sends the edit. Esc cancels.';
-		if (!active || bot.stopping) return 'Enter sends. Shift+Enter adds a line.';
-		const held =
-			!bot.steers ||
-			attachments.some((a) => a.kind === 'image') ||
-			(thread?.waiting ?? []).some((w) => w.state === 'held');
-		if (held) return `Enter queues this for when ${bot.name} finishes.`;
-		// A run that waits on a request takes the message once the request is answered.
-		return request
-			? `Enter sends. ${bot.name} reads it after you answer its request.`
-			: `Enter sends. ${bot.name} reads it after its current step.`;
-	});
+	// A message sent while the bot works is held for the next turn when the backend can't take
+	// it now, when it carries an image, or behind one already held.
+	const held = $derived(
+		active &&
+			!bot.stopping &&
+			!editing &&
+			(!bot.steers || attachments.some((a) => a.kind === 'image') || (thread?.waiting ?? []).some((w) => w.state === 'held'))
+	);
+
+	// While the bot works, one line says what becomes of a message sent now. At rest there is none.
+	const hint = $derived(editing || !active || bot.stopping ? '' : workingHint(bot.name, held, !!request));
+
+	const sendWord = $derived(editing ? 'Send edit' : held ? 'Queue' : 'Send');
+	const canSend = $derived(
+		editing ? editing.text.trim().length > 0 || editing.attachments.length > 0 : draft.trim().length > 0 || attachments.length > 0 || reading.length > 0
+	);
 
 	const emptyText = $derived.by(() => {
 		if (readonly) return readonly.loaded ? 'This conversation has no messages.' : 'Loading…';
@@ -417,6 +419,14 @@
 		app.lastError = '';
 	}
 
+	// A press anywhere in the box that isn't on a control puts the cursor in the text.
+	function onboxmousedown(event: MouseEvent) {
+		const target = event.target as Element;
+		if (event.button !== 0 || target === composer || target.closest('button, input, select, a, [role="dialog"]')) return;
+		event.preventDefault();
+		composer?.focus();
+	}
+
 	function remove(id: string) {
 		onremove(id);
 		// The button goes with the message, so the cursor goes back to the composer.
@@ -429,16 +439,21 @@
 		composer?.focus();
 	}
 
+	/** Sends what is in the message box, as Enter does. */
+	function submit() {
+		if (editing) {
+			sendEdit();
+			return;
+		}
+		const text = draft.trim();
+		if (text || attachments.length > 0 || reading.length > 0) onsend(text);
+	}
+
 	function oncomposerkeydown(event: KeyboardEvent) {
 		const plain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
 		if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
 			event.preventDefault();
-			if (editing) {
-				sendEdit();
-				return;
-			}
-			const text = draft.trim();
-			if (text || attachments.length > 0 || reading.length > 0) onsend(text);
+			submit();
 		} else if (event.key === 'Escape' && editing) {
 			event.preventDefault();
 			stopEditing();
@@ -589,13 +604,14 @@
 		{:else if scheduled && !scheduled.hasRun}
 			<!-- Nothing to reply to before any run. -->
 		{:else}
-		{#if editing}
-			<div class="editing">
-				<p>{editingNote(bot.name, lastTurn.tools)}</p>
-				<button type="button" class="tool" onclick={stopEditing}>Cancel <kbd>Esc</kbd></button>
-			</div>
-		{/if}
-		<div class="composer">
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="composer" onmousedown={onboxmousedown}>
+			{#if editing}
+				<div class="note">
+					<p>{editingNote(bot.name, lastTurn.tools)}</p>
+					<button type="button" class="ctl" onclick={stopEditing}>Cancel <kbd>Esc</kbd></button>
+				</div>
+			{/if}
 			<AttachmentTray
 				attachments={tray}
 				{reading}
@@ -609,13 +625,13 @@
 				bind:this={composer}
 				value={editing ? editing.text : draft}
 				oninput={(e) => oninput(e.currentTarget.value)}
-				rows="2"
+				rows="1"
 				placeholder="Message {bot.name}"
 				onkeydown={oncomposerkeydown}
 				{onpaste}
 			></textarea>
-			<div class="row">
-				<button type="button" class="tool" onclick={pickFiles}>Attach <kbd>Ctrl+O</kbd></button>
+			<div class="row" class:busy={canStop}>
+				<button type="button" class="ctl" title="Ctrl+O" onclick={pickFiles}>Attach</button>
 				<input
 					class="visually-hidden"
 					type="file"
@@ -625,9 +641,21 @@
 					bind:this={picker}
 					onchange={onpicked}
 				/>
-				<ModelMenu {bot} onedit={kind === 'bot' ? onedit : undefined} />
+				<ModelMenu {bot} onedit={kind === 'bot' ? onedit : undefined} onchanged={() => composer?.focus()} />
 				<span class="hint">{hint}</span>
-				<button type="button" class="tool stop" disabled={!canStop} onclick={onstop}>Stop <kbd>Ctrl+Shift+S</kbd></button>
+				{#if canStop}
+					<button type="button" class="ctl stop" title="Ctrl+Shift+S" onclick={onstop}>Stop <kbd>Ctrl+Shift+S</kbd></button>
+				{/if}
+				<button
+					type="button"
+					class="send"
+					disabled={!canSend}
+					title="Enter sends, Shift+Enter adds a line"
+					onclick={() => {
+						submit();
+						composer?.focus();
+					}}>{sendWord}</button
+				>
 			</div>
 		</div>
 		{/if}
@@ -856,23 +884,6 @@
 		color: var(--quiet);
 	}
 
-	.editing {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		margin-bottom: -4px;
-		color: var(--quiet);
-		font-size: var(--text-s);
-	}
-
-	.editing p {
-		min-width: 0;
-		flex: 1;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
 	.empty {
 		display: flex;
 		align-items: center;
@@ -894,20 +905,29 @@
 		overflow-wrap: anywhere;
 	}
 
+	/* The message box. Its controls' text lines up with the text typed above them. */
 	.composer {
-		border: 1px solid var(--control);
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		padding: 10px 10px 10px 14px;
+		border: 1px solid var(--rule);
 		border-radius: var(--radius-l);
-		padding: 10px 12px;
 		background: var(--panel);
+		cursor: text;
+		container: box / inline-size;
 	}
 
 	.composer:focus-within {
-		border-color: var(--live);
+		border-color: var(--control);
 	}
 
 	textarea {
+		display: block;
 		width: 100%;
+		min-height: var(--line-read);
 		max-height: calc(10 * var(--line-read));
+		padding: 0;
 		overflow-y: auto;
 		resize: none;
 		border: 0;
@@ -925,20 +945,99 @@
 
 	.row {
 		display: flex;
-		gap: 8px;
+		gap: 4px;
 		align-items: center;
-		color: var(--quiet);
+		margin: 8px 0 0 -6px;
 		font-size: var(--text-s);
+		cursor: default;
 	}
 
-	/* The hint gives way before the chip that says where the bot runs. */
+	.ctl {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: var(--target);
+		padding: 0 6px;
+		border-radius: var(--radius-m);
+		color: var(--quiet);
+		font-size: var(--text-s);
+		white-space: nowrap;
+	}
+
+	.ctl:hover {
+		background: var(--hover);
+		color: var(--ink);
+	}
+
+	/* What becomes of a message sent now. It keeps to the right, and the chip gives way before it. */
 	.hint {
-		flex: 1 1 0;
+		flex: 0 1 auto;
 		min-width: 0;
-		text-align: right;
+		margin-left: auto;
+		padding-inline: 6px;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		color: var(--faint);
+	}
+
+	.stop {
+		margin-right: 4px;
+		border: 1px solid var(--control);
+		color: var(--ink);
+	}
+
+	.send {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		min-height: var(--target);
+		padding: 0 12px;
+		border: 1px solid var(--moss);
+		border-radius: var(--radius-m);
+		background: var(--moss);
+		color: var(--on-moss);
+		font-size: var(--text-s);
+		font-weight: 600;
+		white-space: nowrap;
+	}
+
+	.send:hover:not(:disabled) {
+		background: color-mix(in srgb, var(--moss) 88%, white);
+	}
+
+	/* With nothing to send it keeps its place and shape and gives up its colour. */
+	.send:disabled {
+		border-color: var(--rule);
+		background: none;
+		color: var(--faint);
+		opacity: 1;
+	}
+
+	/* While Stop shows in a narrow box, the chip drops its backend and Stop its key, which stays in its title. */
+	@container box (max-width: 620px) {
+		.busy :global(.on),
+		.stop kbd {
+			display: none;
+		}
+	}
+
+	/* Editing an earlier message heads the box it is edited in. */
+	.note {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin: -4px -6px 8px 0;
+		padding-bottom: 6px;
+		border-bottom: 1px solid var(--rule);
+		color: var(--quiet);
+		font-size: var(--text-s);
+		cursor: default;
+	}
+
+	.note p {
+		flex: 1;
+		min-width: 0;
 	}
 </style>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentOption } from './core/index';
-import { chipLabel, startingModel, withModel, withOwn } from './model-menu';
+import { chipLabel, chipParts, startingModel, withModel, withOwn } from './model-menu';
 
 const choices = [
 	{ value: 'haiku', name: 'Haiku 5.5' },
@@ -15,6 +15,12 @@ describe('the model menu', () => {
 		expect(chipLabel({ model: 'hermes-agent', backend_label: 'Home Hermes' }, 'hermes')).toBe('Home Hermes');
 		expect(chipLabel({ model: 'default', backend_label: 'Claude Code' }, 'claude_code', 'Default (recommended)')).toBe('Claude Code');
 		expect(chipLabel({ model: 'gpt-6-luna', backend_label: '' }, 'codex')).toBe('gpt-6-luna');
+	});
+
+	it('splits the chip into the model and the backend it runs on', () => {
+		expect(chipParts({ model: 'llama3.2', backend_label: 'Ollama' }, 'open_ai')).toEqual({ lead: 'llama3.2', on: 'Ollama' });
+		expect(chipParts({ model: null, backend_label: 'Home Hermes' }, 'hermes')).toEqual({ lead: 'Home Hermes', on: '' });
+		expect(chipParts({ model: 'gpt-6-luna', backend_label: '' }, 'codex')).toEqual({ lead: 'gpt-6-luna', on: '' });
 	});
 
 	it('keeps the bot’s own model on its own backend and starts elsewhere on the first', () => {
