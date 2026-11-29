@@ -600,7 +600,6 @@
 		border: 1px solid transparent;
 		border-radius: var(--radius-m);
 		text-align: left;
-		transition: background-color 120ms var(--ease);
 	}
 
 	.row:hover {
