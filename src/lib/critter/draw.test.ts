@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawCritter, type Accessory, type Mood } from './draw';
+import { drawCritter, drawLayers, type Accessory, type Mood } from './draw';
 
 // The moods the pinned digests were taken over. A mood added later is checked on its own below.
 const MOODS: Mood[] = ['idle', 'thinking', 'working', 'needs', 'done', 'happy', 'error', 'unsure'];
@@ -104,3 +104,67 @@ describe('the pleased face', () => {
 	});
 });
 
+
+/** Every drawn element of a drawing, groups left out, in a stable order. */
+function elements(svg: string): string[] {
+	return [...svg.matchAll(/<(?!\/|g[ >])[^>]*>/g)].map((m) => m[0]).sort();
+}
+
+const EVERY_MOOD: Mood[] = [...MOODS, 'grinding', 'pleased'];
+const LOOKS = ['Reed', 'Fern', '~pine~twin~Sedge', '~heather~cap~Heath', '~bluebell~grass~Clover', '~birch~none~Alder', ''];
+
+describe('a face drawn as pieces', () => {
+	it('has the eyes, top and ring its drawing has, and no others', () => {
+		for (const look of LOOKS) {
+			for (const r of RADII) {
+				for (const mood of EVERY_MOOD) {
+					const named = drawCritter(look, r, mood, { parts: true });
+					const layers = drawLayers(look, r, mood);
+					expect(layers.eyes !== null).toBe(named.includes('mb-eye'));
+					expect(layers.top !== null).toBe(named.includes('mb-top'));
+					expect(layers.ring !== null).toBe(named.includes('mb-ring'));
+					expect(layers.eyeLine !== null).toBe(layers.eyes !== null);
+					expect(layers.topRoot !== null).toBe(layers.top !== null);
+				}
+			}
+		}
+	});
+
+	it('draws together what the single drawing does', () => {
+		for (const look of LOOKS) {
+			for (const r of RADII) {
+				for (const mood of EVERY_MOOD) {
+					const l = drawLayers(look, r, mood, { ring: '#9a6a1a' });
+					const pieces = [l.body, l.eyes, l.top, l.ring].filter((p) => p !== null).join('');
+					expect(elements(pieces)).toEqual(elements(drawCritter(look, r, mood, { ring: '#9a6a1a' })));
+				}
+			}
+		}
+	});
+
+	it('keeps each piece where the single drawing puts it', () => {
+		const l = drawLayers('~pine~twin~Sedge', 18, 'working');
+		expect(l.body).toContain('<g transform="rotate(-10) scale(1 1)">');
+		expect(l.eyes).toMatch(/^<g transform="rotate\(-10\)" opacity="1">/);
+		expect(l.top).toMatch(/^<g transform="rotate\(-10\) scale\(1 1\)">/);
+		expect(l.eyes).not.toContain('class=');
+		expect(l.eyeLine?.tilt).toBe(-10);
+	});
+
+	it('puts the eyes only in their own piece and the ring only in its own', () => {
+		const l = drawLayers('Reed', 18, 'needs');
+		expect(l.ring).toMatch(/^<circle r="20.52" fill="none"/);
+		expect(l.body).not.toContain('fill="none" stroke="#C98B2B"');
+		expect(l.eyes?.match(/<ellipse/g)).toHaveLength(2);
+		expect(l.body).not.toMatch(/<ellipse[^>]*fill="#1A2620"/);
+	});
+
+	it('blinks the smiling eyes and the one open unsure eye about their middle', () => {
+		const smile = drawLayers('Reed', 18, 'happy');
+		expect(smile.eyeLine!.x).toBeCloseTo(0);
+		const unsure = drawLayers('Reed', 18, 'unsure');
+		expect(unsure.eyeLine!.x).toBeLessThan(0);
+		expect(drawLayers('Reed', 18, 'idle').eyes).toBeNull();
+		expect(drawLayers('Reed', 18, 'pleased').eyes).toBeNull();
+	});
+});

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import { drawCritter, GRADIENT_ID, type Accessory, type Mood } from './draw';
+	import { drawCritter, drawLayers, GRADIENT_ID, type Accessory, type Layers, type Mood } from './draw';
 
 	// Choosing a look draws many balls that are never shown again, so the oldest drawings are dropped.
 	const CACHE_LIMIT = 400;
@@ -16,10 +16,31 @@
 		}
 		return svg;
 	}
+
+	const layerCache = new Map<string, Layers>();
+
+	/** A face drawn as the pieces that move on their own. */
+	function layered(name: string, r: number, mood: Mood, ring?: string, accessory?: Accessory): Layers {
+		const key = `${name}|${r}|${mood}|${ring ?? ''}|${accessory ?? ''}`;
+		let layers = layerCache.get(key);
+		if (layers === undefined) {
+			layers = drawLayers(name, r, mood, { ring, accessory });
+			if (layerCache.size >= CACHE_LIMIT) layerCache.delete(layerCache.keys().next().value!);
+			layerCache.set(key, layers);
+		}
+		return layers;
+	}
+
+	/** Moods that move a face that is not alive all the time: a bob, a push, or a moment as they begin. */
+	const MOVES = new Set<Mood>(['thinking', 'grinding', 'pleased', 'needs', 'done']);
 </script>
 
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { motion } from '$lib/motion.svelte';
 	import { theme } from '$lib/theme.svelte';
+	import { joinStage } from './smooth';
+	import type { StageFace } from './stage';
 	import { join } from './ticker';
 
 	interface Props {
@@ -45,7 +66,9 @@
 	const r = $derived(Math.round(size * 0.4));
 	const half = $derived(size / 2);
 	const parts = $derived(bot !== undefined || lively);
-	const svg = $derived(markup(name, r, mood, ring ?? (theme.ring || undefined), accessory, parts).replaceAll(GRADIENT_ID, gradientId));
+	const ringColour = $derived(ring ?? (theme.ring || undefined));
+	const smooth = $derived(motion.choice !== 'steps');
+	const svg = $derived(smooth ? '' : markup(name, r, mood, ringColour, accessory, parts).replaceAll(GRADIENT_ID, gradientId));
 	const has = $derived({
 		'--lid': svg.includes('mb-eye'),
 		'--gaze': svg.includes('mb-gaze'),
@@ -58,7 +81,7 @@
 	// The face clock moves a face with parts, and any face that bobs or grinds.
 	$effect(() => {
 		const node = element;
-		if (!node || !(parts || mood === 'thinking' || mood === 'grinding')) return;
+		if (smooth || !node || !(parts || mood === 'thinking' || mood === 'grinding')) return;
 		return join({
 			id: bot,
 			lively,
@@ -75,8 +98,112 @@
 			}
 		});
 	});
+
+	// In the smooth ways, a face with parts is drawn as stacked pieces. Any other face is one piece.
+	const pieces = $derived.by((): Layers | null => {
+		if (!smooth) return null;
+		if (parts) {
+			const l = layered(name, r, mood, ringColour, accessory);
+			return { ...l, body: l.body.replaceAll(GRADIENT_ID, gradientId) };
+		}
+		const body = markup(name, r, mood, ringColour, accessory).replaceAll(GRADIENT_ID, gradientId);
+		return { body, eyes: null, top: null, ring: null, eyeLine: null, topRoot: null };
+	});
+	const foot = $derived(`${half}px ${half + size * 0.4}px`);
+	const at = (p: { x: number; y: number } | null) => (p ? `${half + p.x}px ${half + p.y}px` : undefined);
+
+	let root = $state<HTMLElement>();
+	let lift = $state<HTMLElement>();
+	let act = $state<HTMLElement>();
+	let loop = $state<HTMLElement>();
+	let gaze = $state<HTMLElement>();
+	let eyes = $state<SVGSVGElement>();
+	let swayer = $state<HTMLElement>();
+	let top = $state<SVGSVGElement>();
+	let ringer = $state<SVGSVGElement>();
+
+	let staged: ReturnType<typeof joinStage> | undefined;
+
+	// The smooth stage moves a face with parts and any face whose mood moves it.
+	$effect(() => {
+		const node = root;
+		const face: StageFace | null =
+			pieces && node && act && loop && (parts || MOVES.has(mood))
+				? {
+						id: bot,
+						lively,
+						mood,
+						tilt: pieces.eyeLine?.tilt ?? 0,
+						layers: {
+							lift: lively ? lift : undefined,
+							act,
+							loop,
+							gaze: pieces.eyes ? gaze : undefined,
+							eyes: pieces.eyes ? eyes : undefined,
+							sway: pieces.top ? swayer : undefined,
+							top: pieces.top ? top : undefined,
+							ring: pieces.ring ? ringer : undefined
+						},
+						centre: () => {
+							const box = node.getBoundingClientRect();
+							return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+						}
+					}
+				: null;
+		untrack(() => {
+			if (face && staged) staged.update(face);
+			else if (face) staged = joinStage(face);
+			else if (staged) {
+				staged.leave();
+				staged = undefined;
+			}
+		});
+	});
+
+	$effect(() => () => {
+		staged?.leave();
+		staged = undefined;
+	});
 </script>
 
+{#if pieces}
+	<span
+		bind:this={root}
+		class="critter smooth"
+		class:live={parts}
+		style:width="{size}px"
+		style:height="{size}px"
+		role={label ? 'img' : undefined}
+		aria-label={label}
+		aria-hidden={label ? undefined : 'true'}
+	>
+		<span class="layer" bind:this={lift} style:transform-origin={foot}>
+			<span class="layer" bind:this={act} style:transform-origin={foot}>
+				<span class="layer loop" bind:this={loop} style:transform-origin={foot}>
+					<!-- drawCritter and drawLayers emit SVG built only from numbers and fixed colours; the look is never inserted. -->
+					<svg class="piece" width={size} height={size} viewBox="{-half} {-half} {size} {size}">{@html pieces.body}</svg>
+					{#if pieces.eyes}
+						<span class="layer gaze" bind:this={gaze}>
+							<svg class="piece eyes" bind:this={eyes} style:transform-origin={at(pieces.eyeLine)} width={size} height={size} viewBox="{-half} {-half} {size} {size}"
+								>{@html pieces.eyes}</svg
+							>
+						</span>
+					{/if}
+					{#if pieces.top}
+						<span class="layer sway" bind:this={swayer} style:transform-origin={at(pieces.topRoot)}>
+							<svg class="piece top" bind:this={top} style:transform-origin={at(pieces.topRoot)} width={size} height={size} viewBox="{-half} {-half} {size} {size}"
+								>{@html pieces.top}</svg
+							>
+						</span>
+					{/if}
+					{#if pieces.ring}
+						<svg class="piece ring" bind:this={ringer} width={size} height={size} viewBox="{-half} {-half} {size} {size}">{@html pieces.ring}</svg>
+					{/if}
+				</span>
+			</span>
+		</span>
+	</span>
+{:else}
 <svg
 	bind:this={element}
 	class="critter {mood}"
@@ -90,11 +217,42 @@
 	<!-- drawCritter emits SVG built only from numbers and fixed colours; the look picks and seeds the shapes and is never inserted. -->
 	<g class="whole">{@html svg}</g>
 </svg>
+{/if}
 
 <style>
 	.critter {
 		overflow: visible;
 		flex: none;
+	}
+
+	/* The smooth face: pieces stacked exactly over one another inside the layers that move them. */
+	.smooth {
+		display: inline-block;
+		position: relative;
+	}
+
+	.layer,
+	.piece {
+		position: absolute;
+		inset: 0;
+		display: block;
+	}
+
+	.piece {
+		overflow: visible;
+	}
+
+	/* Each layer that moves on its own is drawn once and then only moved or faded. */
+	.live .loop,
+	.live .gaze,
+	.live .eyes,
+	.live .sway,
+	.live .top {
+		will-change: transform;
+	}
+
+	.live .ring {
+		will-change: opacity;
 	}
 
 	/*

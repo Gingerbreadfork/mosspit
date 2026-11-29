@@ -7,6 +7,8 @@
 	import { notifications, sendTestNotification, setNotificationSettings } from '$lib/notifications.svelte';
 	import { prefs, setShowPrices, setShowReasoning } from '$lib/prefs.svelte';
 	import { REPORT_URL, openReportPage } from '$lib/problems';
+	import { MOTION_CHOICES, type FaceMotion } from '$lib/motion';
+	import { motion, setMotion } from '$lib/motion.svelte';
 	import { loadRunningSettings, requestQuit, running, setKeepRunning, setStartAtLogin } from '$lib/running.svelte';
 	import { THEME_CHOICES, type ThemeChoice } from '$lib/theme';
 	import { setTheme, theme } from '$lib/theme.svelte';
@@ -106,6 +108,25 @@
 				{/each}
 			</select>
 		</label>
+		<fieldset class="choices">
+			<legend>Faces</legend>
+			{#each MOTION_CHOICES as choice (choice.value)}
+				<div class="option">
+					<label class="check">
+						<input
+							type="radio"
+							name="{id}-motion"
+							value={choice.value}
+							checked={motion.choice === choice.value}
+							aria-describedby="{id}-motion-{choice.value}"
+							onchange={(e) => setMotion(e.currentTarget.value as FaceMotion)}
+						/>
+						<span>{choice.label}</span>
+					</label>
+					<p class="note" id="{id}-motion-{choice.value}">{choice.hint}</p>
+				</div>
+			{/each}
+		</fieldset>
 	</section>
 
 	<section aria-labelledby="{id}-conversation">
@@ -393,6 +414,23 @@
 		gap: 8px;
 		min-height: var(--target);
 		width: fit-content;
+	}
+
+	.choices {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		border: 0;
+		margin: 4px 0 0;
+		padding: 0;
+	}
+
+	/* Reads as the label of a field, like Theme above it. */
+	.choices legend {
+		padding: 0;
+		margin-bottom: 2px;
+		color: var(--quiet);
+		font-size: var(--text-s);
 	}
 
 	/* The dialog styles text inputs; a checkbox keeps its own size. */

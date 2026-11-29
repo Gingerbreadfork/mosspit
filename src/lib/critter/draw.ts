@@ -124,7 +124,91 @@ export interface CritterOptions {
 	parts?: boolean;
 }
 
+/** One drawn element of the face or of what floats over it, marked when it belongs to a piece of its own. */
+interface Bit {
+	svg: string;
+	eye?: boolean;
+	ring?: boolean;
+}
+
+/** A ball's drawing before it is put together, as one drawing or as pieces. */
+interface Grown {
+	gradient: string;
+	tilt: number;
+	sx: number;
+	sy: number;
+	unsure: boolean;
+	body: string[];
+	top: string[];
+	face: Bit[];
+	over: Bit[];
+	/** Where each eye's middle is, before the face is tilted. */
+	eyes: [number, number][];
+}
+
 export function drawCritter(name: string, r: number, mood: Mood, opts: CritterOptions = {}): string {
+	const g = grow(name, r, mood, opts);
+	const named = (name: string) => (opts.parts ? ` class="${name}"` : '');
+	const eye = (svg: string) => (opts.parts ? `<g class="mb-gaze"><g class="mb-eye">${svg}</g></g>` : svg);
+	const body = g.top.length > 0 && opts.parts ? [...g.body, '<g class="mb-top">', ...g.top, '</g>'] : [...g.body, ...g.top];
+	const faced = `<g transform="rotate(${g.tilt})" opacity="${g.unsure ? 0.7 : 1}">${g.face.map((b) => (b.eye ? eye(b.svg) : b.svg)).join('')}</g>`;
+	return (
+		g.gradient +
+		`<g${named('mb-body')} transform="rotate(${g.tilt}) scale(${g.sx} ${g.sy})">${body.join('')}</g>` +
+		// The face's class sits on a group of its own, so moving it never replaces the tilt.
+		(opts.parts ? `<g class="mb-face">${faced}</g>` : faced) +
+		g.over.map((b) => b.svg).join('')
+	);
+}
+
+/** A ball drawn as the pieces that move on their own, each to be shown as an SVG of its own. */
+export interface Layers {
+	/** Everything that never moves by itself. */
+	body: string;
+	eyes: string | null;
+	top: string | null;
+	/** The ring a waiting bot wears. */
+	ring: string | null;
+	/** The middle of the eyes and the tilt of the line through them, for blinking about it. */
+	eyeLine: { x: number; y: number; tilt: number } | null;
+	/** Where the top grows from, for swaying about it. */
+	topRoot: { x: number; y: number } | null;
+}
+
+/**
+ * Draws a ball as stacked pieces. Laid over one another in the order body, eyes, top, ring,
+ * they hold the same elements as the single drawing.
+ */
+export function drawLayers(name: string, r: number, mood: Mood, opts: Omit<CritterOptions, 'parts'> = {}): Layers {
+	const g = grow(name, r, mood, opts);
+	const turned = `transform="rotate(${g.tilt})" opacity="${g.unsure ? 0.7 : 1}"`;
+	const shaped = `transform="rotate(${g.tilt}) scale(${g.sx} ${g.sy})"`;
+	const eyes = g.face.filter((b) => b.eye);
+	const ring = g.over.find((b) => b.ring);
+	const a = (g.tilt * Math.PI) / 180;
+	const turn = (x: number, y: number) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) });
+	const mid = g.eyes.length > 0 ? g.eyes.reduce(([sx, sy], [x, y]) => [sx + x / g.eyes.length, sy + y / g.eyes.length], [0, 0]) : null;
+	return {
+		body:
+			g.gradient +
+			`<g ${shaped}>${g.body.join('')}</g>` +
+			`<g ${turned}>${g.face
+				.filter((b) => !b.eye)
+				.map((b) => b.svg)
+				.join('')}</g>` +
+			g.over
+				.filter((b) => !b.ring)
+				.map((b) => b.svg)
+				.join(''),
+		eyes: eyes.length > 0 ? `<g ${turned}>${eyes.map((b) => b.svg).join('')}</g>` : null,
+		top: g.top.length > 0 ? `<g ${shaped}>${g.top.join('')}</g>` : null,
+		ring: ring ? ring.svg : null,
+		eyeLine: mid ? { ...turn(mid[0], mid[1]), tilt: g.tilt } : null,
+		topRoot: g.top.length > 0 ? turn(0, -r * 0.95 * g.sy) : null
+	};
+}
+
+function grow(name: string, r: number, mood: Mood, opts: CritterOptions): Grown {
 	const look = parseLook(name);
 	const rnd = seeded(look.seed);
 	const shade = SHADES[Math.floor(rnd() * SHADES.length)];
@@ -145,8 +229,11 @@ export function drawCritter(name: string, r: number, mood: Mood, opts: CritterOp
 	const unsure = mood === 'unsure';
 
 	const body: string[] = [];
-	const face: string[] = [];
-	const over: string[] = [];
+	const top: string[] = [];
+	const face: Bit[] = [];
+	const over: Bit[] = [];
+	const eyes: [number, number][] = [];
+	const put = (list: Bit[], svg: string) => list.push({ svg });
 
 	// A grinding bot braces: a little wider and lower, leaning into the work.
 	const sy = mood === 'idle' ? 0.93 : mood === 'grinding' ? 0.97 : mood === 'needs' || mood === 'done' || mood === 'pleased' ? 1.03 : 1;
@@ -184,9 +271,7 @@ export function drawCritter(name: string, r: number, mood: Mood, opts: CritterOp
 			body.push(el('ellipse', { cx: -r * 0.36, cy: -r * 0.44, rx: r * 0.26, ry: r * 0.13, transform: `rotate(-32 ${num(-r * 0.36)} ${num(-r * 0.44)})`, fill: '#fff', 'fill-opacity': 0.28 }));
 		}
 		if (r >= 8) {
-			const top = trait ? topParts(look.top, r, tones, stalk, small, trait) : accessoryParts(accessory, r, light, mid, deep);
-			if (opts.parts && top.length > 0) body.push('<g class="mb-top">', ...top, '</g>');
-			else body.push(...top);
+			top.push(...(trait ? topParts(look.top, r, tones, stalk, small, trait) : accessoryParts(accessory, r, light, mid, deep)));
 		}
 	}
 
@@ -201,32 +286,32 @@ export function drawCritter(name: string, r: number, mood: Mood, opts: CritterOp
 	const browWidth = small ? 1.3 : Math.max(1, r * 0.04);
 
 	const blush = (o: number) => {
-		for (const s of [-1, 1]) face.push(el('ellipse', { cx: s * (ex + r * 0.17), cy: fy + r * 0.17, rx: r * 0.13, ry: r * 0.075, fill: '#F3A28F', 'fill-opacity': o }));
+		for (const s of [-1, 1]) put(face, el('ellipse', { cx: s * (ex + r * 0.17), cy: fy + r * 0.17, rx: r * 0.13, ry: r * 0.075, fill: '#F3A28F', 'fill-opacity': o }));
 	};
 	const openEye = (cx: number, cy: number, k = 1, look: [number, number] = [0, 0]) => {
-		if (opts.parts) face.push('<g class="mb-gaze"><g class="mb-eye">');
-		face.push(el('ellipse', { cx, cy, rx: es * 0.9 * k, ry: es * 1.08 * k, fill: INK }));
-		face.push(el('circle', { cx: cx - es * 0.3 + look[0], cy: cy - es * 0.4 + look[1], r: es * 0.36 * k, fill: '#fff' }));
-		if (k > 1) face.push(el('circle', { cx: cx + es * 0.35, cy: cy + es * 0.35, r: es * 0.16 * k, fill: '#fff' }));
-		if (opts.parts) face.push('</g></g>');
+		let svg = el('ellipse', { cx, cy, rx: es * 0.9 * k, ry: es * 1.08 * k, fill: INK });
+		svg += el('circle', { cx: cx - es * 0.3 + look[0], cy: cy - es * 0.4 + look[1], r: es * 0.36 * k, fill: '#fff' });
+		if (k > 1) svg += el('circle', { cx: cx + es * 0.35, cy: cy + es * 0.35, r: es * 0.16 * k, fill: '#fff' });
+		face.push({ svg, eye: true });
+		eyes.push([cx, cy]);
 	};
-	const arc = (cx: number, cy: number, w: number, up: boolean) => {
-		face.push(el('path', { d: `M${num(cx - w)} ${num(cy)} Q${num(cx)} ${num(cy + (up ? -w * 1.2 : w * 1.1))} ${num(cx + w)} ${num(cy)}`, fill: 'none', stroke: INK, 'stroke-width': arcWidth, 'stroke-linecap': 'round' }));
-	};
+	const arcOf = (cx: number, cy: number, w: number, up: boolean) =>
+		el('path', { d: `M${num(cx - w)} ${num(cy)} Q${num(cx)} ${num(cy + (up ? -w * 1.2 : w * 1.1))} ${num(cx + w)} ${num(cy)}`, fill: 'none', stroke: INK, 'stroke-width': arcWidth, 'stroke-linecap': 'round' });
+	const arc = (cx: number, cy: number, w: number, up: boolean) => put(face, arcOf(cx, cy, w, up));
 	// Smiling closed eyes still squeeze now and then and turn toward the pointer.
 	const smilingEye = (cx: number, cy: number, w: number) => {
-		if (opts.parts) face.push('<g class="mb-gaze"><g class="mb-eye">');
-		arc(cx, cy, w, true);
-		if (opts.parts) face.push('</g></g>');
+		face.push({ svg: arcOf(cx, cy, w, true), eye: true });
+		// The arc's middle, which sits above the line it starts from.
+		eyes.push([cx, cy - w * 0.3]);
 	};
 	const mouth = (d: string, fill = 'none') => {
-		face.push(el('path', { d, fill, stroke: INK, 'stroke-width': mouthWidth, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+		put(face, el('path', { d, fill, stroke: INK, 'stroke-width': mouthWidth, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 	};
 	const bubbles = (list: [number, number, number][]) => {
-		for (const [cx, cy, br] of list) over.push(el('circle', { cx, cy, r: Math.max(1.1, br), fill: BUBBLE_FILL, stroke: BUBBLE_LINE, 'stroke-width': Math.max(1, r * 0.03) }));
+		for (const [cx, cy, br] of list) put(over, el('circle', { cx, cy, r: Math.max(1.1, br), fill: BUBBLE_FILL, stroke: BUBBLE_LINE, 'stroke-width': Math.max(1, r * 0.03) }));
 	};
 	const glyph = (x: number, y: number, size: number, fill: string, text: string) => {
-		over.push(el('text', { x, y, 'text-anchor': 'middle', 'font-family': FONT, 'font-weight': 700, 'font-size': size, fill }, text));
+		put(over, el('text', { x, y, 'text-anchor': 'middle', 'font-family': FONT, 'font-weight': 700, 'font-size': size, fill }, text));
 	};
 
 	switch (mood) {
@@ -243,7 +328,7 @@ export function drawCritter(name: string, r: number, mood: Mood, opts: CritterOp
 		case 'thinking':
 			openEye(-ex, fy, 1, [es * 0.25, -es * 0.25]);
 			openEye(ex, fy, 1, [es * 0.25, -es * 0.25]);
-			face.push(el('ellipse', { cx: r * 0.05, cy: my + m * 0.3, rx: m * 0.45, ry: m * 0.55, fill: INK }));
+			put(face, el('ellipse', { cx: r * 0.05, cy: my + m * 0.3, rx: m * 0.45, ry: m * 0.55, fill: INK }));
 			blush(0.4);
 			bubbles([[r * 0.55, -r * 1.05, r * 0.11], [r * 0.78, -r * 1.35, r * 0.08], [r * 0.6, -r * 1.6, r * 0.055]]);
 			break;
@@ -251,10 +336,10 @@ export function drawCritter(name: string, r: number, mood: Mood, opts: CritterOp
 			openEye(-ex, fy, 0.95, [-es * 0.3, es * 0.2]);
 			openEye(ex, fy, 0.95, [-es * 0.3, es * 0.2]);
 			mouth(`M${num(-m * 0.7)} ${num(my + m * 0.05)} Q0 ${num(my + m * 0.9)} ${num(m * 0.7)} ${num(my + m * 0.05)}`);
-			face.push(el('ellipse', { cx: m * 0.2, cy: my + m * 0.55, rx: m * 0.28, ry: m * 0.22, fill: '#E58A86' }));
+			put(face, el('ellipse', { cx: m * 0.2, cy: my + m * 0.55, rx: m * 0.28, ry: m * 0.22, fill: '#E58A86' }));
 			blush(0.45);
 			if (r >= 8) {
-				for (const k of [0, 1]) over.push(el('path', { d: `M${num(-r * 1.18)} ${num(-r * 0.15 + k * r * 0.3)} q${num(-r * 0.12)} ${num(r * 0.1)} 0 ${num(r * 0.2)}`, fill: 'none', stroke: BUBBLE_LINE, 'stroke-width': Math.max(1.2, r * 0.04), 'stroke-linecap': 'round' }));
+				for (const k of [0, 1]) put(over, el('path', { d: `M${num(-r * 1.18)} ${num(-r * 0.15 + k * r * 0.3)} q${num(-r * 0.12)} ${num(r * 0.1)} 0 ${num(r * 0.2)}`, fill: 'none', stroke: BUBBLE_LINE, 'stroke-width': Math.max(1.2, r * 0.04), 'stroke-linecap': 'round' }));
 			}
 			break;
 		case 'grinding':
@@ -262,21 +347,21 @@ export function drawCritter(name: string, r: number, mood: Mood, opts: CritterOp
 			openEye(-ex, fy + r * 0.02, 0.82, [-es * 0.2, es * 0.25]);
 			openEye(ex, fy + r * 0.02, 0.82, [-es * 0.2, es * 0.25]);
 			for (const s of [-1, 1]) {
-				face.push(el('path', { d: `M${num(s * ex - es * 1.15)} ${num(fy - es * 0.9 + s * es * 0.5)} L${num(s * ex + es * 1.15)} ${num(fy - es * 0.9 - s * es * 0.5)}`, stroke: INK, 'stroke-width': browWidth * 1.25, 'stroke-linecap': 'round' }));
+				put(face, el('path', { d: `M${num(s * ex - es * 1.15)} ${num(fy - es * 0.9 + s * es * 0.5)} L${num(s * ex + es * 1.15)} ${num(fy - es * 0.9 - s * es * 0.5)}`, stroke: INK, 'stroke-width': browWidth * 1.25, 'stroke-linecap': 'round' }));
 			}
 			if (small) {
 				mouth(`M${num(-m * 0.8)} ${num(my + m * 0.45)} L${num(m * 0.8)} ${num(my + m * 0.45)}`);
 			} else {
 				mouth(`M${num(-m * 0.95)} ${num(my + m * 0.05)} H${num(m * 0.95)} V${num(my + m * 0.85)} H${num(-m * 0.95)} Z`, '#fff');
 				for (const x of [-m * 0.32, m * 0.32]) {
-					face.push(el('path', { d: `M${num(x)} ${num(my + m * 0.05)} V${num(my + m * 0.85)}`, stroke: INK, 'stroke-width': mouthWidth * 0.7 }));
+					put(face, el('path', { d: `M${num(x)} ${num(my + m * 0.05)} V${num(my + m * 0.85)}`, stroke: INK, 'stroke-width': mouthWidth * 0.7 }));
 				}
 			}
 			blush(0.6);
 			if (r >= 8) {
-				over.push(el('path', { d: `M${num(r * 0.72)} ${num(-r * 0.42)} q${num(r * 0.12)} ${num(r * 0.2)} 0 ${num(r * 0.26)} q${num(-r * 0.12)} ${num(-r * 0.06)} 0 ${num(-r * 0.26)}z`, fill: '#BFE3F0', stroke: '#6FA9BF', 'stroke-width': Math.max(1, r * 0.025) }));
+				put(over, el('path', { d: `M${num(r * 0.72)} ${num(-r * 0.42)} q${num(r * 0.12)} ${num(r * 0.2)} 0 ${num(r * 0.26)} q${num(-r * 0.12)} ${num(-r * 0.06)} 0 ${num(-r * 0.26)}z`, fill: '#BFE3F0', stroke: '#6FA9BF', 'stroke-width': Math.max(1, r * 0.025) }));
 				for (const s of [-1, 1]) {
-					for (const k of [0, 1]) over.push(el('path', { d: `M${num(s * r * 1.18)} ${num(r * 0.05 + k * r * 0.28)} q${num(s * r * 0.12)} ${num(r * 0.1)} 0 ${num(r * 0.2)}`, fill: 'none', stroke: BUBBLE_LINE, 'stroke-width': Math.max(1.2, r * 0.04), 'stroke-linecap': 'round' }));
+					for (const k of [0, 1]) put(over, el('path', { d: `M${num(s * r * 1.18)} ${num(r * 0.05 + k * r * 0.28)} q${num(s * r * 0.12)} ${num(r * 0.1)} 0 ${num(r * 0.2)}`, fill: 'none', stroke: BUBBLE_LINE, 'stroke-width': Math.max(1.2, r * 0.04), 'stroke-linecap': 'round' }));
 				}
 			}
 			break;
@@ -288,7 +373,7 @@ export function drawCritter(name: string, r: number, mood: Mood, opts: CritterOp
 			blush(0.6);
 			if (r >= 8) {
 				for (const [cx, cy, s] of [[r * 0.98, -r * 0.82, r * 0.2], [r * 1.24, -r * 0.42, r * 0.11], [-r * 1.08, -r * 0.6, r * 0.13]] as const) {
-					over.push(el('path', { d: `M${num(cx)} ${num(cy - s)} Q${num(cx)} ${num(cy)} ${num(cx + s)} ${num(cy)} Q${num(cx)} ${num(cy)} ${num(cx)} ${num(cy + s)} Q${num(cx)} ${num(cy)} ${num(cx - s)} ${num(cy)} Q${num(cx)} ${num(cy)} ${num(cx)} ${num(cy - s)}Z`, fill: '#F2C864', stroke: '#C98B2B', 'stroke-width': Math.max(0.6, r * 0.018), 'stroke-linejoin': 'round' }));
+					put(over, el('path', { d: `M${num(cx)} ${num(cy - s)} Q${num(cx)} ${num(cy)} ${num(cx + s)} ${num(cy)} Q${num(cx)} ${num(cy)} ${num(cx)} ${num(cy + s)} Q${num(cx)} ${num(cy)} ${num(cx - s)} ${num(cy)} Q${num(cx)} ${num(cy)} ${num(cx)} ${num(cy - s)}Z`, fill: '#F2C864', stroke: '#C98B2B', 'stroke-width': Math.max(0.6, r * 0.018), 'stroke-linejoin': 'round' }));
 				}
 			}
 			break;
@@ -297,9 +382,9 @@ export function drawCritter(name: string, r: number, mood: Mood, opts: CritterOp
 			openEye(ex, fy - r * 0.02, 1.22);
 			mouth(`M${num(-m * 0.95)} ${num(my - m * 0.1)} Q0 ${num(my + m * 1.5)} ${num(m * 0.95)} ${num(my - m * 0.1)} Z`, '#7A3B32');
 			blush(0.65);
-			over.push(el('circle', { ...(opts.parts ? { class: 'mb-ring' } : {}), r: r * 1.14, fill: 'none', stroke: opts.ring ?? RING, 'stroke-width': Math.max(2, r * 0.07) }));
+			over.push({ ring: true, svg: el('circle', { ...(opts.parts ? { class: 'mb-ring' } : {}), r: r * 1.14, fill: 'none', stroke: opts.ring ?? RING, 'stroke-width': Math.max(2, r * 0.07) }) });
 			if (r >= 24) {
-				over.push(el('circle', { cx: r * 0.86, cy: -r * 0.9, r: r * 0.2, fill: '#F4E2BE', stroke: RING, 'stroke-width': Math.max(1.2, r * 0.035) }));
+				put(over, el('circle', { cx: r * 0.86, cy: -r * 0.9, r: r * 0.2, fill: '#F4E2BE', stroke: RING, 'stroke-width': Math.max(1.2, r * 0.035) }));
 				glyph(r * 0.86, -r * 0.82, r * 0.26, '#5B3D0B', '!');
 			}
 			break;
@@ -317,13 +402,13 @@ export function drawCritter(name: string, r: number, mood: Mood, opts: CritterOp
 			openEye(-ex, fy + r * 0.02, 0.9, [0, es * 0.3]);
 			openEye(ex, fy + r * 0.02, 0.9, [0, es * 0.3]);
 			for (const s of [-1, 1]) {
-				face.push(el('path', { d: `M${num(s * ex - es * 1.1)} ${num(fy - es * 1.1 - s * es * 0.45)} L${num(s * ex + es * 1.1)} ${num(fy - es * 1.1 + s * es * 0.45)}`, stroke: INK, 'stroke-width': browWidth, 'stroke-linecap': 'round' }));
+				put(face, el('path', { d: `M${num(s * ex - es * 1.1)} ${num(fy - es * 1.1 - s * es * 0.45)} L${num(s * ex + es * 1.1)} ${num(fy - es * 1.1 + s * es * 0.45)}`, stroke: INK, 'stroke-width': browWidth, 'stroke-linecap': 'round' }));
 			}
 			mouth(`M${num(-m * 0.7)} ${num(my + m * 0.6)} Q0 ${num(my - m * 0.2)} ${num(m * 0.7)} ${num(my + m * 0.6)}`);
 			blush(0.35);
 			if (r >= 8) {
-				over.push(el('path', { d: `M${num(r * 0.72)} ${num(-r * 0.42)} q${num(r * 0.12)} ${num(r * 0.2)} 0 ${num(r * 0.26)} q${num(-r * 0.12)} ${num(-r * 0.06)} 0 ${num(-r * 0.26)}z`, fill: '#BFE3F0', stroke: '#6FA9BF', 'stroke-width': Math.max(1, r * 0.025) }));
-				over.push(el('path', { d: `M${num(r * 0.5)} ${num(-r * 0.92)} l${num(r * 0.3)} ${num(r * 0.06)} l${num(-r * 0.1)} ${num(r * 0.24)}z`, fill: '#A6452F' }));
+				put(over, el('path', { d: `M${num(r * 0.72)} ${num(-r * 0.42)} q${num(r * 0.12)} ${num(r * 0.2)} 0 ${num(r * 0.26)} q${num(-r * 0.12)} ${num(-r * 0.06)} 0 ${num(-r * 0.26)}z`, fill: '#BFE3F0', stroke: '#6FA9BF', 'stroke-width': Math.max(1, r * 0.025) }));
+				put(over, el('path', { d: `M${num(r * 0.5)} ${num(-r * 0.92)} l${num(r * 0.3)} ${num(r * 0.06)} l${num(-r * 0.1)} ${num(r * 0.24)}z`, fill: '#A6452F' }));
 			}
 			break;
 		case 'unsure':
@@ -338,15 +423,7 @@ export function drawCritter(name: string, r: number, mood: Mood, opts: CritterOp
 		? ''
 		: `<defs><radialGradient id="${id}" cx="38%" cy="32%" r="75%">${el('stop', { offset: '0%', 'stop-color': light })}${el('stop', { offset: '55%', 'stop-color': mid })}${el('stop', { offset: '100%', 'stop-color': deep })}</radialGradient></defs>`;
 
-	const named = (name: string) => (opts.parts ? ` class="${name}"` : '');
-	const faced = `<g transform="rotate(${tilt})" opacity="${unsure ? 0.7 : 1}">${face.join('')}</g>`;
-	return (
-		gradient +
-		`<g${named('mb-body')} transform="rotate(${tilt}) scale(${sx} ${sy})">${body.join('')}</g>` +
-		// The face's class sits on a group of its own, so moving it never replaces the tilt.
-		(opts.parts ? `<g class="mb-face">${faced}</g>` : faced) +
-		over.join('')
-	);
+	return { gradient, tilt, sx, sy, unsure, body, top, face, over, eyes };
 }
 
 function accessoryParts(kind: Accessory, r: number, light: string, mid: string, deep: string): string[] {

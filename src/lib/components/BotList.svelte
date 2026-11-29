@@ -4,7 +4,9 @@
 	import type { BotView, ScheduleView } from '$lib/core/index';
 	import { alive, noteProgress } from '$lib/critter/alive.svelte';
 	import Critter from '$lib/critter/Critter.svelte';
-	import { hover, leave, point, remeasure } from '$lib/critter/ticker';
+	import { stage } from '$lib/critter/smooth';
+	import * as ticker from '$lib/critter/ticker';
+	import { motion } from '$lib/motion.svelte';
 	import HermesSection from './HermesSection.svelte';
 	import SchedulesSection from './SchedulesSection.svelte';
 	import { GROUPS, inGroup, moodOf } from '$lib/types';
@@ -73,11 +75,37 @@
 	let hopping = $state<string | null>(null);
 	let chosen: string | null | undefined;
 
+	function hop(id: string) {
+		if (motion.choice === 'steps') hopping = id;
+		else stage.hop(id);
+	}
+
 	$effect(() => {
 		const id = selectedId;
-		if (chosen !== undefined && id && id !== chosen) hopping = id;
+		if (chosen !== undefined && id && id !== chosen) hop(id);
 		chosen = id;
 	});
+
+	// The pointer goes to both ways of moving faces; the one not in use has no faces.
+	function point(x: number, y: number) {
+		ticker.point(x, y);
+		stage.point(x, y);
+	}
+
+	function leave() {
+		ticker.leave();
+		stage.leave();
+	}
+
+	function hover(id: string | null) {
+		ticker.hover(id);
+		stage.hover(id);
+	}
+
+	function remeasure() {
+		ticker.remeasure();
+		stage.remeasure();
+	}
 
 	// The faces look toward the pointer while it is over the rail.
 	function onpointermove(event: PointerEvent) {
@@ -165,7 +193,8 @@
 							tabindex={bot.id === tabStop ? 0 : -1}
 							aria-current={bot.id === selectedId ? 'true' : undefined}
 							onclick={() => {
-								hopping = bot.id;
+								// A newly chosen bot hops when the choice lands; the chosen one hops now.
+								if (motion.choice === 'steps' || bot.id === selectedId) hop(bot.id);
 								onselect(bot.id);
 							}}
 							onkeydown={(e) => onrowkeydown(e, bot.id)}
