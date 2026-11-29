@@ -178,6 +178,7 @@ impl RunTracker {
             | BackendEvent::TakenBack { .. }
             | BackendEvent::Interjected { .. }
             | BackendEvent::Settled { .. }
+            | BackendEvent::Read
             | BackendEvent::Continued => {}
         }
     }

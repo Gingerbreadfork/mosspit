@@ -340,7 +340,7 @@ impl ThreadBuilder {
             } => {
                 self.interjected(&mut out, &id, at_ms, texts, attachments, *cut);
             }
-            BackendEvent::Settled { .. } => {}
+            BackendEvent::Settled { .. } | BackendEvent::Read => {}
             BackendEvent::Continued => {
                 self.continued = true;
                 self.end_turn(&mut out);
@@ -410,6 +410,7 @@ impl ThreadBuilder {
             | BackendEvent::TakenBack { .. }
             | BackendEvent::Interjected { .. }
             | BackendEvent::Settled { .. }
+            | BackendEvent::Read
             | BackendEvent::Continued => {}
         }
     }

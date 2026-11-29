@@ -3,6 +3,7 @@ mod copied;
 mod engine;
 mod error;
 mod flatpak;
+mod folder;
 mod logfile;
 mod notify;
 mod problems;
@@ -22,7 +23,7 @@ use crate::running::{OnClose, Quitting, RunningSettings};
 
 /// The event the UI hears when the person opens Mosspit from a notification.
 const OPENED_EVENT: &str = "notification-opened";
-const MAIN_WINDOW: &str = "main";
+pub(crate) const MAIN_WINDOW: &str = "main";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -178,6 +179,12 @@ pub fn run() {
             commands::open_log_folder,
             commands::report_window_error,
             commands::note_update,
+            commands::codex_status,
+            commands::codex_sign_in,
+            commands::codex_cancel_sign_in,
+            commands::codex_check,
+            commands::codex_models,
+            commands::choose_folder,
         ])
         .build(tauri::generate_context!());
     let app = match app {
@@ -189,6 +196,10 @@ pub fn run() {
     };
     app.run(|app, event| {
         if let tauri::RunEvent::Exit = event {
+            // Codex's app servers run commands for the bots, so none outlives Mosspit.
+            if let Some(core) = app.try_state::<engine::Core>() {
+                tauri::async_runtime::block_on(core.engine.shutdown());
+            }
             mosspit_core::log::stopped();
         }
         // On macOS, opening the app again from the Dock reaches the running one this way.

@@ -32,6 +32,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (8, SCHEMA_V8),
     (9, SCHEMA_V9),
     (10, SCHEMA_V10),
+    (11, SCHEMA_V11),
 ];
 
 const SCHEMA_V1: &str = "
@@ -272,6 +273,14 @@ ALTER TABLE backends ADD COLUMN note_on INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE backends ADD COLUMN note TEXT;
 ";
 
+/// Where a bot on Codex works and what it may do there: its folder, empty for its own, what
+/// it may do, and its thinking effort, empty for the model's default.
+const SCHEMA_V11: &str = "
+ALTER TABLE bots ADD COLUMN folder TEXT NOT NULL DEFAULT '';
+ALTER TABLE bots ADD COLUMN access TEXT NOT NULL DEFAULT 'read';
+ALTER TABLE bots ADD COLUMN effort TEXT NOT NULL DEFAULT '';
+";
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("database error: {0}")]
@@ -335,6 +344,13 @@ pub struct BotRecord {
     pub created_at_ms: i64,
     /// The Hermes bot it runs on, empty for the server's default agent.
     pub handle: String,
+    /// The folder a bot on Codex works in, empty for its own.
+    pub folder: String,
+    /// What a bot on Codex may do in its folder, as stored. Read with `Access::parse`, which
+    /// refuses any word but the two choices.
+    pub access: String,
+    /// A bot on Codex's thinking effort, empty for the model's default.
+    pub effort: String,
 }
 
 /// One conversation. A bot's conversation takes its identity from the bot; only a trial
@@ -1654,8 +1670,8 @@ fn set_place(
     Ok(())
 }
 
-const BOT_COLUMNS: &str =
-    "id, backend, name, model, density, role, instructions, look, current, created_at_ms, handle";
+const BOT_COLUMNS: &str = "id, backend, name, model, density, role, instructions, look, current,
+    created_at_ms, handle, folder, access, effort";
 
 fn insert_session(conn: &Connection, session: &SessionRecord) -> Result<(), StoreError> {
     conn.execute(
@@ -1716,8 +1732,8 @@ fn insert_session(conn: &Connection, session: &SessionRecord) -> Result<(), Stor
 fn insert_bot(conn: &Connection, bot: &BotRecord) -> Result<(), StoreError> {
     conn.execute(
         "INSERT INTO bots (id, backend, name, model, density, role, instructions, look,
-            current, created_at_ms, handle)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+            current, created_at_ms, handle, folder, access, effort)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
          ON CONFLICT (id) DO UPDATE SET
             name = excluded.name,
             model = excluded.model,
@@ -1725,7 +1741,10 @@ fn insert_bot(conn: &Connection, bot: &BotRecord) -> Result<(), StoreError> {
             role = excluded.role,
             instructions = excluded.instructions,
             look = excluded.look,
-            handle = excluded.handle",
+            handle = excluded.handle,
+            folder = excluded.folder,
+            access = excluded.access,
+            effort = excluded.effort",
         params![
             bot.id.as_str(),
             bot.backend.as_str(),
@@ -1738,6 +1757,9 @@ fn insert_bot(conn: &Connection, bot: &BotRecord) -> Result<(), StoreError> {
             bot.current.as_ref().map(SessionId::as_str),
             bot.created_at_ms,
             bot.handle,
+            bot.folder,
+            bot.access,
+            bot.effort,
         ],
     )
     .map_err(|e| missing_parent(e, format!("backend {}", bot.backend)))?;
@@ -1951,6 +1973,9 @@ fn bot_from_row(row: &Row) -> Result<BotRecord, StoreError> {
         current: row.get::<_, Option<String>>(8)?.map(SessionId::new),
         created_at_ms: row.get(9)?,
         handle: row.get(10)?,
+        folder: row.get(11)?,
+        access: row.get(12)?,
+        effort: row.get(13)?,
     })
 }
 

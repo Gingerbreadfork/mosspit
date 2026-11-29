@@ -1,7 +1,7 @@
 // The editor's scratch conversation: opened on the first send, closed by Start over or by leaving.
 
 import * as core from './core/api';
-import type { Answer, BotView, SessionId, ViewUpdate } from './core/index';
+import type { Answer, BotView, CodexSettings, SessionId, ViewUpdate } from './core/index';
 import { applyNumbered, type ThreadState } from './core/patches';
 import { toError } from './errors';
 
@@ -23,6 +23,8 @@ export interface TrialDraft {
 	name: string;
 	role: string;
 	instructions: string;
+	/** Where a trial on Codex works and what it may do. */
+	codex?: CodexSettings | null;
 }
 
 export const trial = $state<Trial>({ id: null, row: null, thread: null, on: '', sending: false, error: '', last: null });
@@ -32,8 +34,9 @@ let generation = 0;
 const answering = new Set<string>();
 
 /** A key for what a trial runs on, to notice when the editor's choice changes. */
-export function runsOn(backend: string, model: string | null): string {
-	return `${backend}\n${model ?? ''}`;
+export function runsOn(backend: string, model: string | null, codex: CodexSettings | null = null): string {
+	const place = codex ? `\n${codex.folder}\n${codex.access}\n${codex.effort}` : '';
+	return `${backend}\n${model ?? ''}${place}`;
 }
 
 export function isTrial(session: SessionId): boolean {
@@ -68,7 +71,7 @@ export async function sendTrial(backend: string, model: string | null, draft: Tr
 			}
 			trial.id = view.bot.conversation;
 			trial.row = view.bot;
-			trial.on = runsOn(backend, model);
+			trial.on = runsOn(backend, model, draft.codex ?? null);
 			trial.thread = {
 				items: view.thread.items,
 				request: view.thread.request,

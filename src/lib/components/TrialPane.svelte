@@ -34,7 +34,8 @@
 		if (!message || running || why) return;
 		text = '';
 		const model = draft.needsModel ? draft.model : null;
-		const ok = await sendTrial(draft.backendId, model, { name: draft.name, role: draft.role, instructions: draft.instructions }, message);
+		const codex = draft.isCodex ? { ...draft.codexSettings } : null;
+		const ok = await sendTrial(draft.backendId, model, { name: draft.name, role: draft.role, instructions: draft.instructions, codex }, message);
 		if (!ok && !text) text = message;
 	}
 

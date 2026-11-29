@@ -186,6 +186,7 @@ fn rig_full(store: Store, idle_timeout: Duration, stop_timeout: Duration) -> Rig
         idle_timeout,
         keepalive_timeout: Duration::from_secs(5),
         interview_timeout: Duration::from_secs(5),
+        codex: crate::engine::CodexSetup::off(),
     })
     .unwrap();
     Rig { engine, sink, keys }
@@ -249,6 +250,7 @@ impl Rig {
                 role: String::new(),
                 instructions: String::new(),
                 look: String::new(),
+                codex: None,
             })
             .unwrap()
             .conversation
@@ -283,6 +285,7 @@ impl Rig {
                 role: String::new(),
                 instructions: String::new(),
                 look: String::new(),
+                codex: None,
             })
             .unwrap()
             .conversation
@@ -1416,6 +1419,7 @@ fn edit(name: &str, model: Option<&str>) -> EditBot {
         role: String::new(),
         instructions: String::new(),
         look: String::new(),
+        codex: None,
     }
 }
 
@@ -1550,6 +1554,7 @@ fn identity_edit(name: &str, role: &str, instructions: &str, look: &str) -> Edit
         role: role.into(),
         instructions: instructions.into(),
         look: look.into(),
+        codex: None,
     }
 }
 
@@ -1576,6 +1581,7 @@ async fn a_new_bot_keeps_its_identity_and_shows_its_role_and_look() {
             role: " Reviews\npull requests ".into(),
             instructions: "\n Be brief. \n".into(),
             look: " moss-7 ".into(),
+            codex: None,
         })
         .unwrap();
 
@@ -1684,6 +1690,7 @@ async fn an_identity_over_the_limits_is_refused() {
             role: long_role,
             instructions: String::new(),
             look: String::new(),
+            codex: None,
         })
         .unwrap_err();
     assert!(matches!(refused, EngineError::Invalid(_)));
@@ -1857,6 +1864,7 @@ fn draft(name: &str, role: &str, instructions: &str, model: Option<&str>) -> Tri
         role: role.into(),
         instructions: instructions.into(),
         model: model.map(Into::into),
+        codex: None,
     }
 }
 

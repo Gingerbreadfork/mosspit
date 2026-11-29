@@ -82,6 +82,12 @@
     "allow-problem-details",
     "allow-open-log-folder",
     "allow-report-window-error",
-    "allow-note-update"
+    "allow-note-update",
+    "allow-codex-status",
+    "allow-codex-sign-in",
+    "allow-codex-cancel-sign-in",
+    "allow-codex-check",
+    "allow-codex-models",
+    "allow-choose-folder"
   ]
 }

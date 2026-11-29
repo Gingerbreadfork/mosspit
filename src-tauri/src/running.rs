@@ -310,6 +310,7 @@ mod tests {
             role: String::new(),
             look: name.into(),
             steers: false,
+            codex: None,
             handle: String::new(),
         }
     }
@@ -416,6 +417,7 @@ mod tests {
                     role: String::new(),
                     instructions: String::new(),
                     look: String::new(),
+                    codex: None,
                 })
                 .unwrap();
             let schedule = engine

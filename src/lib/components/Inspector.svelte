@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import { getIdentity } from '$lib/app.svelte';
 	import { isUnencrypted } from '$lib/core/address';
+	import { ACCESS_CHOICES, folderLabel } from '$lib/codex';
 	import { capabilitySentences, KIND_NAMES } from '$lib/core/capabilities';
 	import { costWords, needsPrice, spendText, tokenCount, turnTime, unpricedModel } from '$lib/core/cost';
 	import { prefs } from '$lib/prefs.svelte';
@@ -93,6 +94,9 @@
 	}: Props = $props();
 
 	type Tab = 'Runs' | 'History' | 'Cost' | 'Requests' | 'About';
+
+	/** A bot on a ChatGPT subscription, whose turns the plan covers. */
+	const onPlan = $derived(backend?.kind === 'codex');
 	// A Hermes conversation has no history of its own to switch between, and one held elsewhere
 	// has nothing kept here yet. A schedule lists its runs, and before any run has nothing else.
 	const tabs = $derived.by<readonly Tab[]>(() => {
@@ -269,10 +273,12 @@
 					<p class="total all">{spendText('All conversations', allTotal)}</p>
 				{/if}
 			{:else}
-				{#if total && prefs.showPrices}
+				{#if onPlan}
+					<p class="total">Included in your ChatGPT plan.</p>
+				{:else if total && prefs.showPrices}
 					<p class="total" class:paired={showBotTotal && allTotal !== null}>{spendText('Total', total)}</p>
 				{/if}
-				{#if showBotTotal && allTotal}
+				{#if showBotTotal && allTotal && !onPlan}
 					<p class="total all">{spendText('All conversations', allTotal)}</p>
 				{/if}
 				{#if unpriced !== undefined && prefs.showPrices}
@@ -297,7 +303,7 @@
 							<th scope="col" class="time">Time</th>
 							<th scope="col" class="num">In</th>
 							<th scope="col" class="num">Out</th>
-							{#if prefs.showPrices}
+							{#if prefs.showPrices && !onPlan}
 								<th scope="col" class="num">Cost</th>
 							{/if}
 						</tr>
@@ -308,7 +314,7 @@
 								<td class="time">{turnTime(turn.at_ms, Date.now())}</td>
 								<td class="num">{tokenCount(turn.usage.input_tokens)}</td>
 								<td class="num">{tokenCount(turn.usage.output_tokens)}</td>
-								{#if prefs.showPrices}
+								{#if prefs.showPrices && !onPlan}
 									<td class="num cost" class:faint={needsPrice(turn)}>{costWords(turn)}</td>
 								{/if}
 							</tr>
@@ -458,23 +464,31 @@
 					{#if backend}
 						<span>{backend.label}</span>
 						<span class="quiet">{KIND_NAMES[backend.kind]}</span>
-						<span class="line">
-							<span class="mono address">{backend.base_url}</span>
-							{#if isUnencrypted(backend.base_url)}
-								<span class="tag">not encrypted</span>
-							{/if}
-						</span>
+						{#if backend.kind !== 'codex'}
+							<span class="line">
+								<span class="mono address">{backend.base_url}</span>
+								{#if isUnencrypted(backend.base_url)}
+									<span class="tag">not encrypted</span>
+								{/if}
+							</span>
+						{/if}
 					{:else}
 						<span>{bot.backend_label || 'Not found'}</span>
 					{/if}
 				</dd>
 				<dt>Model</dt>
 				<dd>{bot.model ?? "The backend's own choice"}</dd>
+				{#if bot.codex}
+					<dt>Folder</dt>
+					<dd class:mono={bot.codex.folder !== ""}>{folderLabel(bot.codex.folder)}</dd>
+					<dt>In its folder it may</dt>
+					<dd>{ACCESS_CHOICES.find((choice) => choice.value === bot.codex?.access)?.label}</dd>
+				{/if}
 				<dt>How it runs</dt>
 				<dd>
 					{#if backend?.capabilities}
 						<ul class="caps">
-							{#each capabilitySentences(backend.capabilities) as sentence (sentence)}
+							{#each capabilitySentences(backend.capabilities, backend.kind) as sentence (sentence)}
 								<li>{sentence}</li>
 							{/each}
 						</ul>

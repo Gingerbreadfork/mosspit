@@ -8,6 +8,7 @@ use futures_util::Stream;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::adapters::codex::CodexRun;
 use crate::event::Envelope;
 use crate::ids::{RequestId, SessionId, TurnId};
 
@@ -30,6 +31,12 @@ pub trait Backend: Send + Sync {
     /// Whether a turn whose request hasn't been answered yet is stopped by dropping the
     /// request. A backend that may already hold the turn by then says no.
     fn drops_unanswered(&self) -> bool {
+        false
+    }
+
+    /// Whether the backend says when a run reads a message sent into it. Without that, a
+    /// message is placed after the tool calls that followed it.
+    fn reports_reads(&self) -> bool {
         false
     }
 
@@ -99,6 +106,8 @@ pub enum ToolSupport {
     None,
     /// Tools run on the backend's machine.
     OnServer,
+    /// Tools run on this computer, inside the backend's own sandbox.
+    OnThisComputer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -156,6 +165,8 @@ pub enum BackendKind {
     Hermes,
     /// Any server with OpenAI-compatible chat completions.
     OpenAi,
+    /// OpenAI's Codex tool on this computer, signed in to a ChatGPT subscription.
+    Codex,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -181,6 +192,8 @@ pub struct TurnRequest {
     pub instructions: Option<String>,
     pub reasoning_effort: Option<ReasoningEffort>,
     pub max_output_tokens: Option<u32>,
+    /// Where and how a turn on Codex runs. Every other backend ignores it.
+    pub codex: Option<CodexRun>,
 }
 
 impl TurnRequest {
@@ -194,6 +207,7 @@ impl TurnRequest {
             instructions: None,
             reasoning_effort: None,
             max_output_tokens: None,
+            codex: None,
         }
     }
 }

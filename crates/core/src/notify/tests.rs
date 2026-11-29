@@ -363,6 +363,7 @@ fn engine() -> Engine {
         idle_timeout: Duration::from_secs(1),
         keepalive_timeout: Duration::from_secs(1),
         interview_timeout: Duration::from_secs(1),
+        codex: crate::engine::CodexSetup::off(),
     })
     .unwrap()
 }

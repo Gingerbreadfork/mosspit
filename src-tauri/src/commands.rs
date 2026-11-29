@@ -1,5 +1,6 @@
 //! The commands the UI calls. Each one hands its work to the session engine.
 
+use mosspit_core::adapters::codex::{CodexModel, CodexSettings, CodexStatus};
 use mosspit_core::attachment::Attachment;
 use mosspit_core::backend::{Answer, BackendKind, Probe, Secret};
 use mosspit_core::cost::{Billing, Micros, Price};
@@ -70,6 +71,7 @@ pub async fn test_backend(
     base_url: String,
     key: Option<String>,
 ) -> CommandResult<Probe> {
+    codex_allowed(kind)?;
     Ok(core
         .engine
         .test_backend(kind, &base_url, secret(key))
@@ -84,6 +86,7 @@ pub async fn add_backend(
     base_url: String,
     key: Option<String>,
 ) -> CommandResult<BackendView> {
+    codex_allowed(kind)?;
     let new = NewBackend {
         kind,
         label,
@@ -126,6 +129,7 @@ pub fn new_bot(
     role: String,
     instructions: String,
     look: String,
+    codex: Option<CodexSettings>,
 ) -> CommandResult<BotView> {
     let new = NewBot {
         backend,
@@ -136,6 +140,7 @@ pub fn new_bot(
         role,
         instructions,
         look,
+        codex,
     };
     Ok(core.engine.new_bot(new)?)
 }
@@ -151,6 +156,7 @@ pub fn edit_bot(
     role: String,
     instructions: String,
     look: String,
+    codex: Option<CodexSettings>,
 ) -> CommandResult<BotView> {
     let edit = EditBot {
         handle,
@@ -159,6 +165,7 @@ pub fn edit_bot(
         role,
         instructions,
         look,
+        codex,
     };
     Ok(core.engine.edit_bot(&bot, edit)?)
 }
@@ -193,6 +200,7 @@ pub fn trial_open(
 
 /// Saves the draft identity on the trial and sends a message with it.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn trial_send(
     core: State<'_, Core>,
     trial: SessionId,
@@ -200,6 +208,7 @@ pub async fn trial_send(
     role: String,
     instructions: String,
     model: Option<String>,
+    codex: Option<CodexSettings>,
     text: String,
 ) -> CommandResult<()> {
     let draft = TrialDraft {
@@ -207,6 +216,7 @@ pub async fn trial_send(
         role,
         instructions,
         model,
+        codex,
     };
     Ok(core.engine.trial_send(&trial, draft, &text).await?)
 }
@@ -648,6 +658,8 @@ pub struct AppInfo {
     pub version: String,
     /// False under Flatpak and on mobile, where the store the app came from updates it.
     pub self_updates: bool,
+    /// False under Flatpak, whose sandbox can't start Codex.
+    pub codex: bool,
 }
 
 #[tauri::command]
@@ -655,7 +667,77 @@ pub fn app_info() -> AppInfo {
     AppInfo {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         self_updates: cfg!(desktop) && flatpak::app_id().is_none(),
+        codex: flatpak::app_id().is_none(),
     }
+}
+
+/// Refuses a ChatGPT backend where Codex can't be started.
+fn codex_allowed(kind: BackendKind) -> CommandResult<()> {
+    if kind == BackendKind::Codex && flatpak::app_id().is_some() {
+        return Err(CommandError {
+            code: ErrorCode::Unsupported,
+            message: flatpak::NO_CODEX.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// What Mosspit finds of Codex at the path given, or where it usually is when it is empty.
+#[tauri::command]
+pub async fn codex_status(core: State<'_, Core>, path: String) -> CommandResult<CodexStatus> {
+    codex_allowed(BackendKind::Codex)?;
+    Ok(core.engine.codex_status(&path).await?)
+}
+
+/// Starts signing in to ChatGPT through Codex and opens the sign-in page in the browser.
+#[tauri::command]
+pub async fn codex_sign_in(
+    app: AppHandle,
+    core: State<'_, Core>,
+    path: String,
+) -> CommandResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+
+    codex_allowed(BackendKind::Codex)?;
+    let page = core.engine.codex_sign_in(&path).await?;
+    app.opener()
+        .open_url(page, None::<&str>)
+        .map_err(|_| CommandError {
+            code: ErrorCode::Desktop,
+            message: "The sign-in page couldn't be opened in your browser. Try again.".to_owned(),
+        })
+}
+
+#[tauri::command]
+pub async fn codex_cancel_sign_in(core: State<'_, Core>, path: String) -> CommandResult<()> {
+    Ok(core.engine.codex_cancel_sign_in(&path).await?)
+}
+
+/// Reads a ChatGPT backend's account and usage again.
+#[tauri::command]
+pub async fn codex_check(core: State<'_, Core>, backend: BackendId) -> CommandResult<BackendView> {
+    Ok(core.engine.codex_check(&backend).await?)
+}
+
+/// The models a ChatGPT backend's subscription offers, the default first.
+#[tauri::command]
+pub async fn codex_models(
+    core: State<'_, Core>,
+    backend: BackendId,
+) -> CommandResult<Vec<CodexModel>> {
+    Ok(core.engine.codex_models(&backend).await?)
+}
+
+/// Opens the system's folder picker and returns the folder chosen, or none when the person
+/// cancelled.
+#[tauri::command]
+pub async fn choose_folder(app: AppHandle) -> CommandResult<Option<String>> {
+    crate::folder::choose(&app)
+        .await
+        .map_err(|message| CommandError {
+            code: ErrorCode::Desktop,
+            message,
+        })
 }
 
 const CHECK_UPDATES: &str = "updates.check";
@@ -993,6 +1075,7 @@ pub(crate) mod tests {
             idle_timeout: Duration::from_secs(1),
             keepalive_timeout: Duration::from_secs(1),
             interview_timeout: Duration::from_secs(1),
+            codex: mosspit_core::engine::CodexSetup::off(),
         })
         .unwrap()
     }

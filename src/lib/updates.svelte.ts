@@ -27,6 +27,8 @@ export const updates = $state({
 	version: '',
 	/** False under Flatpak and on mobile, where a store updates the app. */
 	selfUpdates: false,
+	/** False under Flatpak, whose sandbox can't start Codex. */
+	codex: true,
 	settings: { check: true, install: false } as UpdateSettings,
 	/** Why the settings could not be saved. */
 	settingsError: '',
@@ -80,6 +82,7 @@ export async function startUpdates() {
 		const info = await core.appInfo();
 		updates.version = info.version;
 		updates.selfUpdates = info.self_updates;
+		updates.codex = info.codex;
 	} catch {
 		return;
 	}

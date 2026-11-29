@@ -1,0 +1,278 @@
+//! Backends on the person's ChatGPT subscription, through Codex: finding it and signing in,
+//! the bots' folders and what they may do there, and stopping Codex when Mosspit quits.
+
+use std::path::PathBuf;
+
+use super::*;
+use crate::adapters::codex::{
+    Access, CodexConfig, CodexModel, Launcher, check_effort, check_folder,
+};
+
+const ONE_ONLY: &str = "Mosspit already has a ChatGPT backend, and one is all it needs.";
+const BAD_ACCESS: &str = "Mosspit couldn't read what this bot may do in its folder. Choose it again in the bot's settings.";
+const NO_FOLDER: &str =
+    "Mosspit couldn't make the bot's folder. Check that its data folder can be written to.";
+/// The folder trials work in, beside the bots' own folders.
+const TRIAL_FOLDER: &str = "trial";
+
+/// Finds and starts Codex, given the path the person gave or an empty one.
+pub type LauncherFor = Arc<dyn Fn(&str) -> Arc<dyn Launcher> + Send + Sync>;
+
+/// How bots on Codex are started and where their folders go.
+#[derive(Clone)]
+pub struct CodexSetup {
+    /// Where each bot's own empty folder is made, in a folder named by its id.
+    pub folders: PathBuf,
+    pub launcher: LauncherFor,
+}
+
+impl CodexSetup {
+    /// A setup that never finds Codex, so nothing can start it.
+    pub fn off() -> Self {
+        Self {
+            folders: std::env::temp_dir().join("mosspit-no-codex"),
+            launcher: Arc::new(|_| Arc::new(crate::adapters::codex::NoCodex) as Arc<dyn Launcher>),
+        }
+    }
+}
+
+impl Engine {
+    /// The adapter of a saved Codex backend, made the first time it is needed.
+    pub(super) fn codex_backend(&self, record: &BackendRecord) -> Arc<CodexBackend> {
+        let mut codex = lock(&self.inner.codex);
+        if let Some(kept) = codex.get(&record.id) {
+            return kept.clone();
+        }
+        let built = self.new_codex(&record.base_url);
+        codex.insert(record.id.clone(), built.clone());
+        built
+    }
+
+    fn new_codex(&self, path: &str) -> Arc<CodexBackend> {
+        let weak = Arc::downgrade(&self.inner);
+        let on_change = Arc::new(move || {
+            if let Some(inner) = weak.upgrade() {
+                Engine { inner }.emit_backends();
+            }
+        });
+        Arc::new(CodexBackend::new(CodexConfig {
+            launcher: (self.inner.codex_setup.launcher)(path.trim()),
+            call_timeout: self.inner.call_timeout,
+            on_change,
+        }))
+    }
+
+    /// The adapter the Backends dialog checks before saving, for the path given. A different
+    /// path starts again with its own.
+    pub(super) async fn setup_codex(&self, path: &str) -> Arc<CodexBackend> {
+        let path = path.trim();
+        let mut setup = self.inner.setup_codex.lock().await;
+        if let Some((kept, codex)) = setup.as_ref()
+            && kept == path
+        {
+            return codex.clone();
+        }
+        if let Some((_, old)) = setup.take() {
+            old.shutdown().await;
+        }
+        let codex = self.new_codex(path);
+        *setup = Some((path.to_owned(), codex.clone()));
+        codex
+    }
+
+    /// What Mosspit finds of Codex at `path`, or where it usually is when `path` is empty.
+    pub async fn codex_status(&self, path: &str) -> Result<CodexStatus, EngineError> {
+        Ok(self.setup_codex(path).await.status().await?)
+    }
+
+    /// Starts signing in to ChatGPT through Codex and returns the page to open in the browser.
+    pub async fn codex_sign_in(&self, path: &str) -> Result<String, EngineError> {
+        Ok(self.setup_codex(path).await.sign_in().await?)
+    }
+
+    pub async fn codex_cancel_sign_in(&self, path: &str) -> Result<(), EngineError> {
+        Ok(self.setup_codex(path).await.cancel_sign_in().await?)
+    }
+
+    /// Reads a saved Codex backend's account and usage again, and returns its row.
+    pub async fn codex_check(&self, id: &BackendId) -> Result<BackendView, EngineError> {
+        let record = self.backend_record(id)?;
+        if record.kind != BackendKind::Codex {
+            return Err(EngineError::Invalid(
+                "That backend isn't a ChatGPT one.".into(),
+            ));
+        }
+        self.codex_backend(&record).status().await?;
+        Ok(self.backend_view(&record))
+    }
+
+    /// The models a Codex backend's subscription offers, the default first.
+    pub async fn codex_models(&self, id: &BackendId) -> Result<Vec<CodexModel>, EngineError> {
+        let record = self.backend_record(id)?;
+        if record.kind != BackendKind::Codex {
+            return Err(EngineError::Invalid(
+                "That backend isn't a ChatGPT one.".into(),
+            ));
+        }
+        Ok(self.codex_backend(&record).models().await?)
+    }
+
+    /// Saves a Codex backend. Only one is kept, and Codex must be found first.
+    pub(super) async fn add_codex(
+        &self,
+        label: &str,
+        path: &str,
+    ) -> Result<BackendView, EngineError> {
+        let exists = self
+            .inner
+            .store
+            .backends()?
+            .iter()
+            .any(|backend| backend.kind == BackendKind::Codex);
+        if exists {
+            return Err(EngineError::Invalid(ONE_ONLY.into()));
+        }
+        let codex = self.setup_codex(path).await;
+        let status = codex.status().await?;
+        if !status.found {
+            return Err(EngineError::Invalid(
+                crate::adapters::codex::NOT_FOUND.into(),
+            ));
+        }
+        let id = BackendId::new(self.fresh_id("b"));
+        let record = BackendRecord {
+            id: id.clone(),
+            kind: BackendKind::Codex,
+            label: label.to_owned(),
+            base_url: path.trim().to_owned(),
+            key_ref: None,
+            capabilities: Some(codex.capabilities().clone()),
+            note_on: true,
+            note: None,
+        };
+        self.inner.store.save_backend(&record)?;
+        // The app server the dialog started carries on as the backend's own.
+        *self.inner.setup_codex.lock().await = None;
+        lock(&self.inner.codex).insert(id.clone(), codex);
+        log::backend_added(&id, BackendKind::Codex, log::Endpoint::of(""));
+        self.emit_backends();
+        Ok(self.backend_view(&record))
+    }
+
+    /// A backend's row, with what is known of Codex and the account for a Codex backend.
+    pub(super) fn backend_view(&self, record: &BackendRecord) -> BackendView {
+        let codex = (record.kind == BackendKind::Codex).then(|| {
+            lock(&self.inner.codex)
+                .get(&record.id)
+                .map(|codex| codex.known())
+                .unwrap_or_default()
+        });
+        backend_view(record, codex)
+    }
+
+    /// Checks settings the person chose for a bot on Codex.
+    pub(super) fn check_codex_settings(&self, settings: &CodexSettings) -> Result<(), EngineError> {
+        let folder = settings.folder.trim();
+        if !folder.is_empty() {
+            check_folder(&PathBuf::from(folder))
+                .map_err(|message| EngineError::Invalid(message.into()))?;
+        }
+        check_effort(&settings.effort).map_err(|message| EngineError::Invalid(message.into()))?;
+        Ok(())
+    }
+
+    /// Checks and keeps a bot's settings on Codex, making its own folder when it has no other.
+    pub(super) fn set_codex_settings(
+        &self,
+        bot: &mut BotRecord,
+        settings: CodexSettings,
+    ) -> Result<(), EngineError> {
+        self.check_codex_settings(&settings)?;
+        bot.folder = settings.folder.trim().to_owned();
+        bot.access = settings.access.word().to_owned();
+        bot.effort = settings.effort.trim().to_owned();
+        if bot.folder.is_empty() {
+            self.own_folder(&bot.id)?;
+        }
+        Ok(())
+    }
+
+    /// A bot's own empty folder, made when it isn't there.
+    fn own_folder(&self, bot: &BotId) -> Result<PathBuf, EngineError> {
+        self.made_folder(bot.as_str())
+    }
+
+    fn made_folder(&self, name: &str) -> Result<PathBuf, EngineError> {
+        let folder = self.inner.codex_setup.folders.join(name);
+        std::fs::create_dir_all(&folder).map_err(|_| EngineError::Invalid(NO_FOLDER.into()))?;
+        Ok(folder)
+    }
+
+    /// How a conversation's next turn runs on Codex, or `None` on any other backend. A
+    /// stored choice that isn't one of the two is refused.
+    pub(super) fn codex_run(
+        &self,
+        record: &SessionRecord,
+    ) -> Result<Option<CodexRun>, EngineError> {
+        if self.backend_record(&record.backend)?.kind != BackendKind::Codex {
+            return Ok(None);
+        }
+        let Some(bot) = &record.bot else {
+            let settings = lock(&self.inner.trial_codex)
+                .get(&record.id)
+                .cloned()
+                .unwrap_or_default();
+            let folder = match settings.folder.trim() {
+                "" => self.made_folder(TRIAL_FOLDER)?,
+                folder => PathBuf::from(folder),
+            };
+            check_folder(&folder).map_err(|message| EngineError::Invalid(message.into()))?;
+            let effort = check_effort(&settings.effort)
+                .map_err(|message| EngineError::Invalid(message.into()))?;
+            return Ok(Some(CodexRun {
+                folder,
+                access: settings.access,
+                effort,
+                keep: !record.trial,
+            }));
+        };
+        let bot = self.bot_record(bot)?;
+        let access =
+            Access::parse(&bot.access).ok_or_else(|| EngineError::Invalid(BAD_ACCESS.into()))?;
+        let folder = match bot.folder.as_str() {
+            "" => self.own_folder(&bot.id)?,
+            folder => PathBuf::from(folder),
+        };
+        check_folder(&folder).map_err(|message| EngineError::Invalid(message.into()))?;
+        let effort =
+            check_effort(&bot.effort).map_err(|message| EngineError::Invalid(message.into()))?;
+        Ok(Some(CodexRun {
+            folder,
+            access,
+            effort,
+            keep: true,
+        }))
+    }
+
+    /// A run for a call that is no bot's, such as an interview: in a folder of its own,
+    /// reading only, and not kept by Codex.
+    pub(super) fn scratch_run(&self, name: &str) -> Result<CodexRun, EngineError> {
+        Ok(CodexRun {
+            folder: self.made_folder(name)?,
+            access: Access::Read,
+            effort: None,
+            keep: false,
+        })
+    }
+
+    /// Stops every Codex app server. Call when Mosspit quits.
+    pub async fn shutdown(&self) {
+        let running: Vec<Arc<CodexBackend>> = lock(&self.inner.codex).values().cloned().collect();
+        for codex in running {
+            codex.shutdown().await;
+        }
+        if let Some((_, codex)) = self.inner.setup_codex.lock().await.take() {
+            codex.shutdown().await;
+        }
+    }
+}

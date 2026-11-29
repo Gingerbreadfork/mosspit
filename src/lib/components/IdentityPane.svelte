@@ -4,6 +4,7 @@
 	import type { Mood } from '$lib/critter/draw';
 	import type { BotDraft } from '$lib/editor.svelte';
 	import { EXAMPLES, INSTRUCTIONS_LENGTH, instructionsStatus, NAME_LENGTH, nameOr, ROLE_LENGTH } from '$lib/identity';
+	import CodexPlace from './CodexPlace.svelte';
 	import LookChooser from './LookChooser.svelte';
 	import RunsOn from './RunsOn.svelte';
 	import SentPreview from './SentPreview.svelte';
@@ -101,6 +102,9 @@
 	{/if}
 
 	<RunsOn {draft} />
+	{#if draft.isCodex}
+		<CodexPlace {draft} />
+	{/if}
 
 	<div class="field">
 		<div class="label-row">

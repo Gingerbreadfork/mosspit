@@ -161,6 +161,7 @@ fn engine(store: Store) -> Engine {
         idle_timeout: Duration::from_secs(2),
         keepalive_timeout: Duration::from_secs(5),
         interview_timeout: Duration::from_secs(5),
+        codex: mosspit_core::engine::CodexSetup::off(),
     })
     .unwrap()
 }

@@ -4,11 +4,13 @@ import type { BackendKind, Capabilities } from './index';
 
 export const KIND_NAMES: Record<BackendKind, string> = {
 	hermes: 'Hermes Agent',
-	open_ai: 'OpenAI-compatible'
+	open_ai: 'OpenAI-compatible',
+	codex: 'ChatGPT subscription'
 };
 
 const TOOLS = {
 	on_server: "Tools run on the backend's machine.",
+	on_this_computer: "Commands run on this computer, inside Codex's own sandbox.",
 	none: 'This backend only chats. It has no tools.'
 } as const;
 
@@ -38,14 +40,17 @@ const USAGE = {
 	none: 'It reports no usage.'
 } as const;
 
-/** One sentence per capability, in a fixed order. */
-export function capabilitySentences(caps: Capabilities): string[] {
+/** One sentence per capability, in a fixed order. A ChatGPT backend has its own words for asking and usage. */
+export function capabilitySentences(caps: Capabilities, kind?: BackendKind): string[] {
+	const codex = kind === 'codex';
 	return [
 		TOOLS[caps.tools],
-		APPROVALS[caps.approvals],
+		codex && caps.approvals !== 'none'
+			? "It asks before doing anything its bot's folder settings don't allow."
+			: APPROVALS[caps.approvals],
 		STOP[caps.stop],
 		REPLAY[caps.replay],
 		SESSIONS[caps.sessions],
-		USAGE[caps.usage]
+		codex && caps.usage === 'tokens' ? 'It reports token counts, which your ChatGPT plan covers.' : USAGE[caps.usage]
 	];
 }

@@ -518,6 +518,7 @@ async fn one_of_the_person_s_bots_runs_on_a_hermes_bot() {
             role: "Reads papers".into(),
             instructions: String::new(),
             look: String::new(),
+            codex: None,
         })
         .unwrap_err();
     assert_eq!(
@@ -537,6 +538,7 @@ async fn one_of_the_person_s_bots_runs_on_a_hermes_bot() {
             role: "Reads papers".into(),
             instructions: String::new(),
             look: String::new(),
+            codex: None,
         })
         .unwrap();
     assert_eq!(bot.handle, "researcher");
@@ -565,6 +567,7 @@ async fn one_of_the_person_s_bots_runs_on_a_hermes_bot() {
         role: "Reads papers".into(),
         instructions: String::new(),
         look: String::new(),
+        codex: None,
     };
     let moved = rig.engine.edit_bot(&bot.id, edit("")).unwrap();
     assert_eq!(moved.handle, "");
@@ -931,6 +934,7 @@ async fn a_hermes_bot_with_its_own_key_is_added_only_with_that_key() {
             role: String::new(),
             instructions: String::new(),
             look: String::new(),
+            codex: None,
         })
         .unwrap();
     hermes_run(&server, "run_f", "On it");

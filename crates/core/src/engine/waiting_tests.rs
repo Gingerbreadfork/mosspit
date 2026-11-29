@@ -986,6 +986,7 @@ async fn the_try_out_pane_still_refuses_a_message_while_busy() {
         role: String::new(),
         instructions: String::new(),
         model: None,
+        codex: None,
     };
     rig.engine
         .trial_send(&session, draft(), "Go")

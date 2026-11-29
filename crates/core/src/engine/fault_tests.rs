@@ -58,6 +58,7 @@ fn rig_on(store: Store, timing: Timing) -> Rig {
         idle_timeout: timing.idle,
         keepalive_timeout: timing.idle,
         interview_timeout: Duration::from_secs(5),
+        codex: crate::engine::CodexSetup::off(),
     })
     .unwrap();
     Rig { engine, sink, keys }
@@ -98,6 +99,7 @@ impl Rig {
                 role: String::new(),
                 instructions: String::new(),
                 look: String::new(),
+                codex: None,
             })
             .unwrap()
             .conversation

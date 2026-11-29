@@ -1,7 +1,8 @@
 // The bot editor's draft: identity, backend and model, and how it compares with what is saved.
 
-import { app, editBot, getIdentity, loadModels, newBot } from './app.svelte';
-import type { BotId, BotView, CommandError, InterviewDraft } from './core/index';
+import { app, editBot, getIdentity, loadCodexModels, loadModels, newBot } from './app.svelte';
+import { effortFor } from './codex';
+import type { Access, BotId, BotView, CodexModel, CodexSettings, CommandError, InterviewDraft } from './core/index';
 import { formatLook, type Colour, type Top } from './critter/look';
 import { EXAMPLES, freshLook, identityChanged, newDraftHasWork, unusedName, type SavedIdentity } from './identity';
 import { putBack, useDraft, type Replaced } from './interview';
@@ -34,6 +35,14 @@ export class BotDraft {
 	models = $state<string[]>([]);
 	loadingModels = $state(false);
 	modelError = $state('');
+	/** The models a ChatGPT backend offers, with their names and efforts. */
+	codexModels = $state<CodexModel[]>([]);
+	/** Where a bot on Codex works, empty for its own folder. */
+	folder = $state('');
+	access = $state<Access>('read');
+	effort = $state('');
+	/** What is saved of the bot's place on Codex, when editing. */
+	savedCodex = $state<CodexSettings | null>(null);
 
 	/** False while an edited bot's identity is loading. */
 	ready = $state(true);
@@ -44,6 +53,15 @@ export class BotDraft {
 	agents = $derived(app.hermes.find((s) => s.backend === this.backendId)?.agents ?? []);
 	/** Hermes picks its own model, so there is nothing to choose. */
 	needsModel = $derived(this.backend !== undefined && this.backend.kind !== 'hermes');
+	isCodex = $derived(this.backend?.kind === 'codex');
+	codexModel = $derived(this.codexModels.find((m) => m.id === this.model));
+	codexSettings = $derived<CodexSettings>({ folder: this.folder, access: this.access, effort: this.effort });
+	/** Whether what the bot may do on Codex differs from what is saved. */
+	codexChanged = $derived(
+		this.isCodex &&
+			this.savedCodex !== null &&
+			(this.folder !== this.savedCodex.folder || this.access !== this.savedCodex.access || this.effort !== this.savedCodex.effort)
+	);
 	face = $derived(this.lookPicked ? this.look : formatLook(this.fresh.colour, this.fresh.top, this.name.trim()));
 	/** Whether a trial message or an interview call could be sent. */
 	sendable = $derived(this.backend !== undefined && (!this.needsModel || this.model !== ''));
@@ -51,6 +69,7 @@ export class BotDraft {
 	changed = $derived(
 		this.saved !== null &&
 			(this.handle !== this.savedHandle ||
+				this.codexChanged ||
 				identityChanged(
 					this.saved,
 					{ name: this.name, role: this.role, instructions: this.instructions, look: this.look, model: this.model },
@@ -83,6 +102,12 @@ export class BotDraft {
 		this.lookPicked = true;
 		this.model = bot.model ?? '';
 		this.models = bot.model ? [bot.model] : [];
+		if (bot.codex) {
+			this.folder = bot.codex.folder;
+			this.access = bot.codex.access;
+			this.effort = bot.codex.effort;
+			this.savedCodex = { ...bot.codex };
+		}
 		this.ready = false;
 		this.load(bot.id);
 		this.fillModels();
@@ -116,12 +141,15 @@ export class BotDraft {
 		if (!this.needsModel) return;
 		this.loadingModels = true;
 		try {
-			const list = await loadModels(id);
+			const codex = this.backend?.kind === 'codex' ? await loadCodexModels(id) : null;
+			const list = codex ? codex.map((m) => m.id) : await loadModels(id);
 			if (id !== this.backendId) return;
+			this.codexModels = codex ?? [];
 			// The current or kept model stays even when the backend doesn't offer it.
 			const current = editing ? this.model : keep;
 			this.models = current && !list.includes(current) ? [current, ...list] : list;
 			if (!editing) this.model = keep || (list[0] ?? '');
+			if (codex) this.effort = effortFor(this.codexModel, this.effort);
 			if (this.models.length === 0) this.modelError = 'This backend offers no models.';
 		} catch (e) {
 			if (id !== this.backendId) return;
@@ -130,6 +158,16 @@ export class BotDraft {
 		} finally {
 			if (id === this.backendId) this.loadingModels = false;
 		}
+	}
+
+	/** The name a model is shown by. */
+	modelName(id: string): string {
+		return this.codexModels.find((m) => m.id === id)?.name ?? id;
+	}
+
+	/** Keeps the thinking effort when the new model has it, and starts on its default otherwise. */
+	modelChanged() {
+		if (this.isCodex) this.effort = effortFor(this.codexModel, this.effort);
 	}
 
 	pickLook(look: string) {
@@ -192,8 +230,10 @@ export class BotDraft {
 	async save() {
 		const model = this.needsModel ? this.model : null;
 		const identity = { role: this.role, instructions: this.instructions, look: this.face };
-		if (this.mode === 'new') await newBot(this.backendId, this.handle, this.name, model, identity);
-		else if (this.bot) await editBot(this.bot, this.handle, this.name, model, identity);
+		const codex = this.isCodex ? { ...this.codexSettings } : null;
+		if (this.mode === 'new') await newBot(this.backendId, this.handle, this.name, model, identity, codex);
+		else if (this.bot) await editBot(this.bot, this.handle, this.name, model, identity, codex);
 		this.savedHandle = this.handle;
+		if (codex) this.savedCodex = codex;
 	}
 }

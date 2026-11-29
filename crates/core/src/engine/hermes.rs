@@ -641,6 +641,9 @@ fn section_view(
         current: Some(record.id.clone()),
         created_at_ms: record.created_at_ms,
         handle: record.handle.clone(),
+        folder: String::new(),
+        access: String::new(),
+        effort: String::new(),
     };
     let view = live_view(live, BackendKind::Hermes);
     HermesConversationView {

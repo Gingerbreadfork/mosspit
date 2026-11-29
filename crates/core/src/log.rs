@@ -586,6 +586,47 @@ pub fn turn_stuck(session: &SessionId, backend: BackendKind, failure: Failure) {
     );
 }
 
+/// What became of Codex's app server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodexServer {
+    Started,
+    /// Mosspit stopped it.
+    Stopped,
+    /// It ended without being asked to.
+    Died,
+}
+
+/// Codex's app server started, stopped or died. `version` is Codex's own, when known.
+pub fn codex_server(event: CodexServer, version: Option<&Version>) {
+    let version = version.map(Version::as_str);
+    match event {
+        CodexServer::Started => {
+            info!(target: area::BACKEND, kind = "codex", codex_version = version, "app_server_started");
+        }
+        CodexServer::Stopped => info!(target: area::BACKEND, kind = "codex", "app_server_stopped"),
+        CodexServer::Died => warn!(target: area::BACKEND, kind = "codex", "app_server_died"),
+    }
+}
+
+/// What Mosspit found of Codex: whether it is on this computer, its version, whether it is
+/// signed in to ChatGPT and the plan, a word from a fixed list.
+pub fn codex_checked(
+    found: bool,
+    version: Option<&Version>,
+    signed_in: Option<bool>,
+    plan: Option<&'static str>,
+) {
+    info!(
+        target: area::BACKEND,
+        kind = "codex",
+        found,
+        codex_version = version.map(Version::as_str),
+        signed_in,
+        plan,
+        "checked"
+    );
+}
+
 /// After a restart, how many running turns were followed again and how many were cut short.
 pub fn recovered(picked_up: usize, cut_short: usize) {
     info!(
@@ -1146,6 +1187,7 @@ fn kind_name(kind: BackendKind) -> &'static str {
     match kind {
         BackendKind::Hermes => "hermes",
         BackendKind::OpenAi => "openai",
+        BackendKind::Codex => "codex",
     }
 }
 

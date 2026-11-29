@@ -7,4 +7,8 @@ export type AppInfo = { version: string,
 /**
  * False under Flatpak and on mobile, where the store the app came from updates it.
  */
-self_updates: boolean, };
+self_updates: boolean, 
+/**
+ * False under Flatpak, whose sandbox can't start Codex.
+ */
+codex: boolean, };

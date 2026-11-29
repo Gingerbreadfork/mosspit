@@ -43,6 +43,7 @@ impl Rig {
                 role: String::new(),
                 instructions: "Be brief.".into(),
                 look: String::new(),
+                codex: None,
             })
             .unwrap()
     }
@@ -505,6 +506,7 @@ async fn a_new_role_is_noted_in_the_current_conversation_only() {
                 role: "Reviews code".into(),
                 instructions: "Be brief.".into(),
                 look: String::new(),
+                codex: None,
             },
         )
         .unwrap();

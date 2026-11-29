@@ -75,6 +75,12 @@ const COMMANDS: &[&str] = &[
     "open_log_folder",
     "report_window_error",
     "note_update",
+    "codex_status",
+    "codex_sign_in",
+    "codex_cancel_sign_in",
+    "codex_check",
+    "codex_models",
+    "choose_folder",
 ];
 
 fn main() -> tauri_build::Result<()> {

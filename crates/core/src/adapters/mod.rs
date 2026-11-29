@@ -1,5 +1,6 @@
 //! One adapter per kind of backend. Each turns its backend's protocol into the shared events.
 
+pub mod codex;
 pub mod hermes;
 mod http;
 pub mod openai;

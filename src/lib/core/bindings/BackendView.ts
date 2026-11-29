@@ -2,6 +2,7 @@
 import type { BackendId } from "./BackendId";
 import type { BackendKind } from "./BackendKind";
 import type { Capabilities } from "./Capabilities";
+import type { CodexStatus } from "./CodexStatus";
 
 /**
  * One configured backend.
@@ -14,4 +15,8 @@ note_on: boolean,
 /**
  * The note as it is sent, the default for the kind until the person writes their own.
  */
-note: string, note_default: string, };
+note: string, note_default: string, 
+/**
+ * What Mosspit last found of Codex and the account, for a Codex backend.
+ */
+codex: CodexStatus | null, };

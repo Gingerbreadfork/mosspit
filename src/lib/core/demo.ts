@@ -16,6 +16,9 @@ import type {
 	BotView,
 	Capabilities,
 	CatchUp,
+	CodexModel,
+	CodexSettings,
+	CodexStatus,
 	CommandError,
 	Cost,
 	HermesConversationView,
@@ -113,6 +116,55 @@ const OPENAI: Capabilities = {
 	usage: 'tokens'
 };
 
+const CODEX: Capabilities = {
+	tools: 'on_this_computer',
+	approvals: 'while_attached',
+	stop: 'endpoint',
+	replay: 'none',
+	sessions: 'server',
+	usage: 'tokens'
+};
+
+// A ChatGPT backend through Codex. `?codex=missing` or `?codex=signedout` in the address starts
+// the demo without one, finding no Codex or one that isn't signed in, so the form can be tried.
+
+type CodexMode = 'missing' | 'signedout' | 'ready';
+
+function codexMode(): CodexMode {
+	const wanted = new URLSearchParams(location.search).get('codex');
+	return wanted === 'missing' || wanted === 'signedout' ? wanted : 'ready';
+}
+
+const CODEX_USAGE = [
+	{ label: '5-hour limit', used_percent: 12, resets_at_ms: null },
+	{ label: 'weekly limit', used_percent: 3, resets_at_ms: null }
+];
+
+/** What the demo's Codex is, and the sign-in under way. */
+const codex = {
+	found: codexMode() !== 'missing',
+	signedIn: codexMode() === 'ready',
+	signingIn: null as ReturnType<typeof setTimeout> | null
+};
+
+function codexStatus(path: string): CodexStatus {
+	const found = codex.found || path.trim().endsWith('codex');
+	return {
+		found,
+		version: found ? '0.167.0' : null,
+		signed_in: found && codex.signedIn,
+		plan: found && codex.signedIn ? 'ChatGPT Plus' : null,
+		signing_in: codex.signingIn !== null,
+		usage: found && codex.signedIn ? CODEX_USAGE : []
+	};
+}
+
+const CODEX_MODELS: CodexModel[] = [
+	{ id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol', efforts: ['low', 'medium', 'high', 'xhigh'], default_effort: 'low', images: true },
+	{ id: 'gpt-6.2-astra', name: 'GPT-6.2-Astra', efforts: ['low', 'medium', 'high', 'xhigh'], default_effort: 'medium', images: true },
+	{ id: 'gpt-6-luna', name: 'GPT-6-Luna', efforts: ['low', 'medium', 'high'], default_effort: 'medium', images: true }
+];
+
 const MINUTE = 60_000;
 let nextId = 100;
 const fresh = (prefix: string) => `${prefix}${++nextId}`;
@@ -124,12 +176,15 @@ const now = () => Date.now();
 const noteFor = (kind: BackendKind) => ({ note_on: true, note: DEFAULT_NOTES[kind], note_default: DEFAULT_NOTES[kind] });
 
 const backends: BackendView[] = [
-	{ id: 'b1', kind: 'hermes', label: 'Hermes Agent on devbox', base_url: 'http://192.168.1.20:8642', has_key: true, capabilities: HERMES, ...noteFor('hermes') },
-	{ id: 'b2', kind: 'open_ai', label: 'Ollama', base_url: 'http://localhost:11434/v1', has_key: false, capabilities: OPENAI, ...noteFor('open_ai') }
-];
+	{ id: 'b1', kind: 'hermes', label: 'Hermes Agent on devbox', base_url: 'http://192.168.1.20:8642', has_key: true, capabilities: HERMES, ...noteFor('hermes'), codex: null },
+	{ id: 'b2', kind: 'open_ai', label: 'Ollama', base_url: 'http://localhost:11434/v1', has_key: false, capabilities: OPENAI, ...noteFor('open_ai'), codex: null },
+	{ id: 'b3', kind: 'codex', label: 'ChatGPT', base_url: '', has_key: false, capabilities: CODEX, ...noteFor('codex'), codex: codexStatus('') }
+].filter((b) => b.kind !== 'codex' || codexMode() === 'ready') as BackendView[];
+
+const CODEX_PLACE: CodexSettings = { folder: '/work/garden-site', access: 'change', effort: 'medium' };
 
 function bot(id: string, name: string, title: string, state: RunState, sinceMs: number, detail: string | null, backend = 'b1'): BotView {
-	const b = backends.find((x) => x.id === backend)!;
+	const b = backends.find((x) => x.id === backend) ?? { kind: 'codex', label: 'ChatGPT' };
 	return {
 		id,
 		conversation: `${id}-c0`,
@@ -145,10 +200,11 @@ function bot(id: string, name: string, title: string, state: RunState, sinceMs: 
 		density: 'desk',
 		backend,
 		backend_label: b.label,
-		model: b.kind === 'hermes' ? null : 'llama3.2',
+		model: b.kind === 'hermes' ? null : b.kind === 'codex' ? 'gpt-6.2-sol' : 'llama3.2',
 		role: '',
 		look: name,
-		steers: b.kind === 'hermes',
+		steers: b.kind !== 'open_ai',
+		codex: b.kind === 'codex' ? { ...CODEX_PLACE } : null,
 		handle: ''
 	};
 }
@@ -160,8 +216,9 @@ const bots: BotView[] = [
 	{ ...bot('sedge', 'Sedge', 'Compare queue libraries', 'thinking', 31_000, null), role: 'Researches libraries before we pick one', look: '~pine~twin~Sedge', strained: true },
 	{ ...bot('alder', 'Alder', 'Nightly triage', 'error', 12 * MINUTE, 'Backend returned 429: too many requests'), role: 'Triages new issues', look: '~birch~leaf~Alder' },
 	{ ...bot('clover', 'Clover', 'Books appointments', 'done', 48 * MINUTE, null, 'b2'), look: '~bluebell~sprout~Clover' },
-	{ ...bot('wren', 'Wren', 'Summarise the meeting notes', 'idle', 90 * MINUTE, null, 'b2'), model: 'qwen2.5-coder', role: 'Summarises meetings', look: '~sage~none~Wren' }
-];
+	{ ...bot('wren', 'Wren', 'Summarise the meeting notes', 'idle', 90 * MINUTE, null, 'b2'), model: 'qwen2.5-coder', role: 'Summarises meetings', look: '~sage~none~Wren' },
+	{ ...bot('rowan', 'Rowan', 'Tidy the garden site', 'waiting', 3 * MINUTE, 'wants to run a command in /work/garden-site.', 'b3'), role: 'Looks after the garden website', look: '~moss~sprout~Rowan' }
+].filter((b) => b.backend !== 'b3' || codexMode() === 'ready');
 
 const ago = (minutes: number) => now() - minutes * MINUTE;
 const HOUR = 60;
@@ -334,6 +391,59 @@ const sessions: Record<string, Session> = {
 			{ kind: 'usage', id: 'u1', at_ms: ago(90), input_tokens: 1830, output_tokens: 412, reasoning_tokens: null }
 		],
 		request: null,
+		seq: 0,
+		draft: '',
+		timers: []
+	},
+	'rowan-c0': {
+		...base('rowan', 8, 3),
+		items: [
+			you('m1', 8, 'The plant pages show the old watering table. Update it from notes/watering.md and check the site still builds.'),
+			{
+				kind: 'message',
+				id: 'm2',
+				author: 'bot',
+				at_ms: ago(7),
+				text: 'I’ll read the notes and the current table first.',
+				reasoning: 'The table lives in one data file, so the change should be small.',
+				attachments: []
+			},
+			{
+				kind: 'tools',
+				id: 't1',
+				calls: [
+					{
+						id: 'c1',
+						name: 'shell',
+						input: 'cat notes/watering.md',
+						status: 'ok',
+						summary: 'exit 0',
+						output: '| Plant | Summer | Winter |\n| Fern | every 2 days | weekly |\n| Moss | daily mist | every 3 days |',
+						started_at_ms: ago(7),
+						finished_at_ms: ago(7) + 300
+					},
+					{
+						id: 'c2',
+						name: 'edit',
+						input: 'src/data/watering.json',
+						status: 'ok',
+						summary: '+4 \u22122',
+						output: 'src/data/watering.json\n@@ -2,4 +2,6 @@\n-  "fern": { "summer": "weekly" },\n-  "moss": { "summer": "daily" },\n+  "fern": { "summer": "every 2 days", "winter": "weekly" },\n+  "moss": { "summer": "daily mist", "winter": "every 3 days" },\n+  "_source": "notes/watering.md",\n+  "_checked": true',
+						started_at_ms: ago(5),
+						finished_at_ms: ago(5) + 900
+					}
+				]
+			},
+			{ kind: 'message', id: 'm3', author: 'bot', at_ms: ago(4), text: 'The table is updated. Now I need to build the site to check it.', reasoning: '', attachments: [] }
+		],
+		request: {
+			id: 'r4',
+			kind: 'approval',
+			summary: 'wants to run a command in /work/garden-site.',
+			command: "/bin/bash -lc 'pnpm build'",
+			choices: ['once', 'session', 'deny'],
+			at_ms: ago(3)
+		},
 		seq: 0,
 		draft: '',
 		timers: []
@@ -842,6 +952,7 @@ function costOf(model: string | null, usage: Usage): Cost {
 function priceKey(session: string): string | null {
 	const b = owner(session);
 	if (!b) return null;
+	if (backends.find((x) => x.id === b.backend)?.kind === 'codex') return b.model ?? 'codex';
 	if (b.model) return b.model;
 	return backends.find((x) => x.id === b.backend)?.kind === 'hermes' ? 'hermes-agent' : null;
 }
@@ -856,7 +967,8 @@ function recordUsage(session: string, atMs: number, input: number, output: numbe
 	if (by) spentBy[session] = by;
 	const model = priceKey(session);
 	const counts: Usage = { input_tokens: input, output_tokens: output, reasoning_tokens: null, cached_input_tokens: null };
-	const cost = costOf(model, counts);
+	const onPlan = backends.find((x) => x.id === owner(session)?.backend)?.kind === 'codex';
+	const cost: Cost = onPlan ? { type: 'subscription' } : costOf(model, counts);
 	const turn = { at_ms: atMs, model, usage: counts, cost, amount_text: cost.type === 'known' ? usd(cost.micros) : null };
 	(usage[session] ??= []).unshift(turn);
 }
@@ -874,6 +986,8 @@ recordUsage('clover-c0', ago(48), 2_210, 64);
 recordUsage('wren-c0', ago(90), 1_830, 412);
 recordUsage('wren-c1', ago(2 * DAY + 1 * HOUR - 3), 2_400, 380);
 recordUsage('wren-c2', ago(8 * DAY - 2), 2_150, 340);
+if (codexMode() === 'ready') recordUsage('rowan-c0', ago(5), 18_940, 212);
+else delete sessions['rowan-c0'];
 
 function spend(turns: TurnUsageView[]) {
 	let known = 0;
@@ -1452,6 +1566,7 @@ function patch(session: string, ...patches: ThreadPatch[]) {
 }
 
 const HERMES_KEEPS = "Hermes keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
+const CODEX_KEEPS = "Codex keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
 
 const isYou = (item: ThreadItem) => item.kind === 'message' && item.author === 'you';
 
@@ -1523,7 +1638,7 @@ function redoTurn(session: string, edited: string | null, ids: string[] | null) 
 					return entry.attachment;
 				});
 	const allowed = lastTurnOf(session);
-	if (!(text === null ? allowed.try_again : allowed.edit)) fail('invalid', HERMES_KEEPS);
+	if (!(text === null ? allowed.try_again : allowed.edit)) fail('invalid', kindOf(b) === 'codex' ? CODEX_KEEPS : HERMES_KEEPS);
 	const first = !s.continued && !s.items.slice(0, at).some(isYou);
 	// A failed Hermes turn the server saw stays, and the same message goes again.
 	if (kindOf(b) === 'open_ai' || !s.accepted || first) {
@@ -2006,7 +2121,9 @@ function answerRequest(session: string, request: string, answer: Answer) {
 				? 'You allowed it from now on.'
 				: answer.type === 'deny'
 					? 'You denied it.'
-					: `You answered: ${answer.value}.`;
+					: s.request.kind === 'approval' && answer.value === 'session'
+						? 'You allowed it for this session.'
+						: `You answered: ${answer.value}.`;
 	patch(session, { op: 'request', request: null }, { op: 'push', item: { kind: 'note', id: fresh('n'), at_ms: now(), tone: answer.type === 'deny' ? 'quiet' : 'ok', text } });
 	setState(session, 'thinking');
 	const next = s.resume ? s.resume() : finishSteps(session);
@@ -2051,6 +2168,12 @@ function lateRequest() {
 }
 
 function probe(kind: BackendKind, baseUrl: string): Probe {
+	if (kind === 'codex') {
+		const status = codexStatus(baseUrl);
+		if (!status.found) fail('invalid', "Mosspit can't find Codex on this computer. Install it, or say where it is, then try again.");
+		if (!status.signed_in) fail('invalid', "Codex isn't signed in to ChatGPT. Sign in from the backend's settings in Backends.");
+		return { models: CODEX_MODELS.map((m) => m.id), version: status.version };
+	}
 	const address = baseUrl.trim();
 	if (!address) fail('invalid', 'Enter the backend’s address.');
 	if (address.includes('fail')) fail('unreachable', `Couldn't reach ${address}: the connection was refused.`);
@@ -2060,6 +2183,15 @@ function probe(kind: BackendKind, baseUrl: string): Probe {
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A bot's place on Codex as the core checks it: one of the two choices, and a whole folder path. */
+function checkedPlace(place: CodexSettings | null): CodexSettings {
+	const chosen = place ?? { folder: '', access: 'read', effort: '' };
+	if (chosen.access !== 'read' && chosen.access !== 'change') fail('invalid', 'Choose what the bot may do in its folder.');
+	const folder = chosen.folder.trim();
+	if (folder && !folder.startsWith('/')) fail('invalid', 'Choose the bot\'s folder with the folder picker.');
+	return { folder, access: chosen.access, effort: chosen.effort.trim() };
+}
 
 // Updates. `?update=available`, `downloading`, `ready`, `failed` or `flatpak` in the address
 // picks what the demo shows. `downloading` and `ready` start with automatic install on.
@@ -2305,15 +2437,23 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 			const kind = args.kind as BackendKind;
 			const label = (args.label as string).trim();
 			if (!label) fail('invalid', 'Give the backend a name.');
-			probe(kind, args.baseUrl as string);
+			if (kind === 'codex') {
+				if (backends.some((b) => b.kind === 'codex')) fail('invalid', 'Mosspit already has a ChatGPT backend, and one is all it needs.');
+				if (!codexStatus(args.baseUrl as string).found) {
+					fail('invalid', "Mosspit can't find Codex on this computer. Install it, or say where it is, then try again.");
+				}
+			} else {
+				probe(kind, args.baseUrl as string);
+			}
 			const view: BackendView = {
 				id: fresh('b'),
 				kind,
 				label,
 				base_url: (args.baseUrl as string).trim(),
 				has_key: Boolean(args.key),
-				capabilities: kind === 'hermes' ? HERMES : OPENAI,
-				...noteFor(kind)
+				capabilities: kind === 'hermes' ? HERMES : kind === 'codex' ? CODEX : OPENAI,
+				...noteFor(kind),
+				codex: kind === 'codex' ? codexStatus(args.baseUrl as string) : null
 			};
 			backends.push(view);
 			emit({ type: 'backends', backends: structuredClone(backends) });
@@ -2379,7 +2519,8 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 				model: (args.model as string | null) || null,
 				role,
 				look: ((args.look as string) ?? '').trim() || name,
-				steers: b.kind === 'hermes',
+				steers: b.kind !== 'open_ai',
+				codex: b.kind === 'codex' ? checkedPlace(args.codex as CodexSettings | null) : null,
 				handle: checkedHandle(b, (args.handle as string) ?? '')
 			};
 			instructions[view.id] = text;
@@ -2398,6 +2539,10 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 				const model = ((args.model as string | null) ?? '').trim();
 				if (!model) fail('invalid', 'Choose a model for the bot.');
 				b.model = model;
+			}
+			if (kind === 'codex') {
+				b.model = ((args.model as string | null) ?? '').trim() || null;
+				if (args.codex) b.codex = checkedPlace(args.codex as CodexSettings);
 			}
 			const role = tidyRole((args.role as string) ?? '');
 			const text = ((args.instructions as string) ?? '').trim();
@@ -2818,8 +2963,39 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 			const since = args.sinceMs as number;
 			return spend(Object.values(usage).flat().filter((t) => t.at_ms >= since));
 		}
+		case 'codex_status':
+			await wait(500);
+			if (updateMode() === 'flatpak') fail('unsupported', "A ChatGPT backend needs Mosspit to start Codex, which a sandboxed copy of Mosspit can't do.");
+			return codexStatus(args.path as string);
+		case 'codex_sign_in': {
+			await wait(300);
+			if (codex.signingIn) clearTimeout(codex.signingIn);
+			// The browser is pretended: the sign-in completes a few seconds later.
+			codex.signingIn = setTimeout(() => {
+				codex.signingIn = null;
+				codex.signedIn = true;
+			}, 5000);
+			return null;
+		}
+		case 'codex_cancel_sign_in':
+			if (codex.signingIn) clearTimeout(codex.signingIn);
+			codex.signingIn = null;
+			return null;
+		case 'codex_check': {
+			const b = backends.find((x) => x.id === args.backend);
+			if (!b) fail('not_found', 'That backend no longer exists.');
+			b.codex = codexStatus(b.base_url);
+			emit({ type: 'backends', backends: structuredClone(backends) });
+			return structuredClone(b);
+		}
+		case 'codex_models':
+			await wait(400);
+			return structuredClone(CODEX_MODELS);
+		case 'choose_folder':
+			await wait(300);
+			return '/work/garden-site';
 		case 'app_info':
-			return { version, self_updates: updateMode() !== 'flatpak' };
+			return { version, self_updates: updateMode() !== 'flatpak', codex: updateMode() !== 'flatpak' };
 		case 'update_settings':
 			return { ...demoUpdateSettings() };
 		case 'set_update_settings':

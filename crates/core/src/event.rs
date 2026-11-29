@@ -101,6 +101,8 @@ pub enum BackendEvent {
         /// The messages the run never read, oldest first, joined by newlines.
         unread: Option<String>,
     },
+    /// The run read the oldest message it was sent while it ran. It is never stored.
+    Read,
 }
 
 fn no_attachments(attachments: &[Vec<Attachment>]) -> bool {

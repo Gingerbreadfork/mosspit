@@ -122,3 +122,21 @@ describe('capabilitySentences', () => {
 		]);
 	});
 });
+
+describe('capabilitySentences for a ChatGPT backend', () => {
+	it('says commands run here and the plan covers usage', () => {
+		const sentences = capabilitySentences(
+			{
+				tools: 'on_this_computer',
+				approvals: 'while_attached',
+				stop: 'endpoint',
+				replay: 'none',
+				sessions: 'server',
+				usage: 'tokens'
+			},
+			'codex'
+		);
+		expect(sentences[0]).toBe("Commands run on this computer, inside Codex's own sandbox.");
+		expect(sentences[5]).toBe('It reports token counts, which your ChatGPT plan covers.');
+	});
+});

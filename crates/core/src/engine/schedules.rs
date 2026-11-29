@@ -775,6 +775,9 @@ fn run_row(
         current: Some(session.id.clone()),
         created_at_ms: session.created_at_ms,
         handle: session.handle.clone(),
+        folder: bot.map(|b| b.folder.clone()).unwrap_or_default(),
+        access: bot.map(|b| b.access.clone()).unwrap_or_default(),
+        effort: bot.map(|b| b.effort.clone()).unwrap_or_default(),
     };
     let mut titled = session.clone();
     titled.title = schedule.to_owned();

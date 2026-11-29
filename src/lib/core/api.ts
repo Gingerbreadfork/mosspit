@@ -15,6 +15,9 @@ import type {
 	BotId,
 	BotView,
 	CatchUp,
+	CodexModel,
+	CodexSettings,
+	CodexStatus,
 	CommandError,
 	CopiedFile,
 	ConversationView,
@@ -129,9 +132,10 @@ export async function newBot(
 	name: string,
 	model: string | null,
 	density: Density,
-	identity: Identity
+	identity: Identity,
+	codex: CodexSettings | null = null
 ): Promise<BotView> {
-	return invoke<BotView>('new_bot', { backend, handle, name, model, density, ...identity });
+	return invoke<BotView>('new_bot', { backend, handle, name, model, density, ...identity, codex });
 }
 
 /** Sets a bot's name, identity, model and Hermes bot. A Hermes bot ignores the model. */
@@ -140,9 +144,10 @@ export async function editBot(
 	handle: string,
 	name: string,
 	model: string | null,
-	identity: Identity
+	identity: Identity,
+	codex: CodexSettings | null = null
 ): Promise<BotView> {
-	return invoke<BotView>('edit_bot', { bot, handle, name, model, ...identity });
+	return invoke<BotView>('edit_bot', { bot, handle, name, model, ...identity, codex });
 }
 
 /** A bot's identity and the exact text it sends to the model. */
@@ -168,10 +173,10 @@ export async function trialOpen(backend: BackendId, model: string | null): Promi
 /** Saves the draft on the trial and sends a message with it. The reply arrives through `subscribe`. */
 export async function trialSend(
 	trial: SessionId,
-	draft: { name: string; role: string; instructions: string; model: string | null },
+	draft: { name: string; role: string; instructions: string; model: string | null; codex?: CodexSettings | null },
 	text: string
 ): Promise<void> {
-	return invoke<void>('trial_send', { trial, ...draft, text });
+	return invoke<void>('trial_send', { trial, ...draft, codex: draft.codex ?? null, text });
 }
 
 /** Stops the trial's turn and deletes the trial. Its spend still counts. */
@@ -522,6 +527,35 @@ export async function openLogFolder(): Promise<void> {
 /** Writes an error the window didn't catch to the log, cleaned and cut by the core. */
 export async function reportWindowError(message: string, source: string, line: number, column: number): Promise<void> {
 	return invoke<void>('report_window_error', { message, source, line, column });
+}
+
+/** What Mosspit finds of Codex at `path`, or where it usually is when `path` is empty. */
+export async function codexStatus(path: string): Promise<CodexStatus> {
+	return invoke<CodexStatus>('codex_status', { path });
+}
+
+/** Starts signing in to ChatGPT through Codex. The core opens the page in the browser. */
+export async function codexSignIn(path: string): Promise<void> {
+	return invoke<void>('codex_sign_in', { path });
+}
+
+export async function codexCancelSignIn(path: string): Promise<void> {
+	return invoke<void>('codex_cancel_sign_in', { path });
+}
+
+/** Reads a ChatGPT backend's account and usage again, and returns its row. */
+export async function codexCheck(backend: BackendId): Promise<BackendView> {
+	return invoke<BackendView>('codex_check', { backend });
+}
+
+/** The models a ChatGPT backend's subscription offers, the default first. */
+export async function codexModels(backend: BackendId): Promise<CodexModel[]> {
+	return invoke<CodexModel[]>('codex_models', { backend });
+}
+
+/** Opens the system's folder picker. Null when the person cancelled. */
+export async function chooseFolder(): Promise<string | null> {
+	return invoke<string | null>('choose_folder');
 }
 
 /** Writes what happened to an update to the log. */

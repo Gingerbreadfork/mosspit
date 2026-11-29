@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-codex-check"
+description = "Enables the codex_check command without any pre-configured scope."
+commands.allow = ["codex_check"]
+
+[[permission]]
+identifier = "deny-codex-check"
+description = "Denies the codex_check command without any pre-configured scope."
+commands.deny = ["codex_check"]

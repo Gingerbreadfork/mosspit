@@ -963,7 +963,7 @@ fn a_newer_database_is_refused_and_left_untouched() {
         result,
         Err(StoreError::TooNew {
             found: 99,
-            known: 10
+            known: 11
         })
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -1093,6 +1093,9 @@ fn a_version_4_database_turns_every_bot_into_a_bot_with_its_thread_as_its_conver
             current: Some(sid("s1")),
             created_at_ms: 1,
             handle: String::new(),
+            folder: String::new(),
+            access: "read".into(),
+            effort: String::new(),
         })
     );
     for (id, title, state, events) in [
@@ -1219,6 +1222,9 @@ fn bot(id: &str) -> BotRecord {
         current: None,
         created_at_ms: 10,
         handle: String::new(),
+        folder: String::new(),
+        access: "read".into(),
+        effort: String::new(),
     }
 }
 
@@ -1812,6 +1818,53 @@ fn a_version_9_database_gains_notes_that_follow_the_default_and_leaves_a_copy() 
     let columns: i64 = copy
         .query_row(
             "SELECT COUNT(*) FROM pragma_table_info('backends') WHERE name IN ('note', 'note_on')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(columns, 0);
+}
+
+#[test]
+fn a_version_10_database_gives_its_bots_their_own_folder_and_reading_only_and_leaves_a_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    version_4_database(&path);
+    {
+        let conn = Connection::open(&path).unwrap();
+        for sql in [
+            SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10,
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 10).unwrap();
+    }
+
+    let store = Store::open(&path).unwrap();
+    let bots = store.bots().unwrap();
+    assert!(!bots.is_empty());
+    for bot in &bots {
+        assert_eq!(bot.folder, "", "a bot from before has its own folder");
+        assert_eq!(bot.access, "read", "and may only read");
+        assert_eq!(bot.effort, "");
+    }
+    let mut changed = bots[0].clone();
+    changed.folder = "/work/site".into();
+    changed.access = "change".into();
+    changed.effort = "high".into();
+    store.save_bot(&changed).unwrap();
+    assert_eq!(store.bot(&changed.id).unwrap(), Some(changed));
+    drop(store);
+
+    let copy = Connection::open_with_flags(
+        dir.path().join("mosspit.db.before-v10"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    assert_eq!(user_version(&copy).unwrap(), 10);
+    let columns: i64 = copy
+        .query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('bots') WHERE name IN ('folder', 'access', 'effort')",
             [],
             |row| row.get(0),
         )

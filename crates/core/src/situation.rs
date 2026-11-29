@@ -38,6 +38,19 @@ What that means for this conversation, which replaces any assumption that the di
 - Mosspit can send a bot a message on a schedule, in its Schedules section, where each run is its own conversation. That is separate from your own cron jobs, whose results Mosspit does not show.
 - Today is {date} where the person is.";
 
+// Nothing is said about when a message sent during a run arrives, since one with an image
+// waits for the next turn.
+const CODEX_NOTE: &str = "You are running in Mosspit, a desktop app where one person keeps several AI bots and talks to each in its own conversation.
+
+What that means for this conversation, which replaces any assumption that the display is a terminal:
+- Your replies are rendered as Markdown, so use it where it helps. Headings, lists, tables, task lists, links and fenced code with syntax highlighting all render. An image in a reply appears as a link, and HTML and maths notation appear as plain text.
+- The commands you run and the files you change are on the person's own computer, in your working folder, inside Codex's sandbox. The person sees each command, its output and each change as it happens.
+- When you need permission to run a command or change files, Mosspit shows the request to the person, who allows or denies it.
+- The person can attach images and text files. A text file arrives inside their message as \"Attached file: \" and its name, then its contents in a code fence.
+- Mosspit can notify the person on their desktop when you finish or need an answer, so they may be away while you work.
+- Mosspit can send a bot a message on a schedule, in its Schedules section, where each run is its own conversation.
+- Today is {date} where the person is.";
+
 const INSTRUCTIONS: &str =
     "Instructions from the person. They come first where they differ from anything above:";
 
@@ -61,6 +74,7 @@ pub fn default_note(kind: BackendKind) -> &'static str {
     match kind {
         BackendKind::OpenAi => CHAT_NOTE,
         BackendKind::Hermes => HERMES_NOTE,
+        BackendKind::Codex => CODEX_NOTE,
     }
 }
 

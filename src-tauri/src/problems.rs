@@ -94,6 +94,7 @@ fn operating_system() -> (Option<SystemWord>, Option<Version>) {
 pub struct Counts {
     pub hermes: usize,
     pub openai: usize,
+    pub codex: usize,
     pub bots: usize,
     pub schedules: usize,
 }
@@ -103,6 +104,7 @@ impl Counts {
         match kind {
             BackendKind::Hermes => self.hermes += 1,
             BackendKind::OpenAi => self.openai += 1,
+            BackendKind::Codex => self.codex += 1,
         }
     }
 }
@@ -127,8 +129,8 @@ pub fn details(facts: &StartFacts, counts: Counts, switches: Switches, tail: &[S
         lines.push(format!("{name}: {value}"));
     }
     lines.push(format!(
-        "backends: {} hermes, {} openai",
-        counts.hermes, counts.openai
+        "backends: {} hermes, {} openai, {} codex",
+        counts.hermes, counts.openai, counts.codex
     ));
     lines.push(format!("bots: {}", counts.bots));
     lines.push(format!("schedules: {}", counts.schedules));

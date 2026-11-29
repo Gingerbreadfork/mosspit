@@ -74,6 +74,7 @@ async fn live(kind: BackendKind) -> Option<Live> {
     let prefix = match kind {
         BackendKind::Hermes => "MOSSPIT_LIVE_HERMES",
         BackendKind::OpenAi => "MOSSPIT_LIVE_CHAT",
+        BackendKind::Codex => return None,
     };
     let Ok(base_url) = std::env::var(format!("{prefix}_URL")) else {
         eprintln!("{prefix}_URL is not set, so there is no server to check");
@@ -95,6 +96,7 @@ async fn live(kind: BackendKind) -> Option<Live> {
         idle_timeout: Duration::from_secs(120),
         keepalive_timeout: Duration::from_secs(35),
         interview_timeout: Duration::from_secs(120),
+        codex: mosspit_core::engine::CodexSetup::off(),
     })
     .unwrap();
     let backend = engine
@@ -184,6 +186,7 @@ async fn a_role_shapes_replies_and_an_edit_applies_next(kind: BackendKind) {
             role: "Ship's captain".into(),
             instructions: SAILOR.into(),
             look: String::new(),
+            codex: None,
         })
         .unwrap();
     let (bot, conversation) = (view.id, view.conversation);
@@ -213,6 +216,7 @@ async fn a_role_shapes_replies_and_an_edit_applies_next(kind: BackendKind) {
                 role: "Gardener".into(),
                 instructions: GARDENER.into(),
                 look: String::new(),
+                codex: None,
             },
         )
         .unwrap();
@@ -258,6 +262,7 @@ async fn a_trial_follows_the_draft(kind: BackendKind) {
         role: "Tester".into(),
         instructions: instructions.into(),
         model: live.model.clone(),
+        codex: None,
     };
 
     live.engine
@@ -367,6 +372,7 @@ async fn a_new_conversation_starts_fresh_and_an_old_one_continues(kind: BackendK
             role: String::new(),
             instructions: String::new(),
             look: String::new(),
+            codex: None,
         })
         .unwrap();
     let (bot, first) = (view.id, view.conversation);
@@ -430,6 +436,7 @@ fn plain_bot(live: &Live, name: &str) -> SessionId {
             role: String::new(),
             instructions: String::new(),
             look: String::new(),
+            codex: None,
         })
         .unwrap()
         .conversation

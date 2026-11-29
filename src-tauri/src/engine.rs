@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use mosspit_core::engine::{Engine, EngineConfig, Sink};
+use mosspit_core::adapters::codex::{Launcher, NoCodex, ProcessLauncher};
+use mosspit_core::engine::{CodexSetup, Engine, EngineConfig, Sink};
 use mosspit_core::keys::SystemKeys;
 use mosspit_core::schedule::system_zone;
 use mosspit_core::store::{ProfileLock, Store};
@@ -20,6 +21,8 @@ const DATABASE_FILE: &str = "mosspit.db";
 pub const SCHEDULER_LOCK: &str = "mosspit.db.schedules.lock";
 /// Beside the database. Only the copy of Mosspit holding it opens the database.
 const PROFILE_LOCK: &str = "mosspit.db.lock";
+/// Beside the database. Each bot on Codex without a folder of its own gets one in here.
+const BOT_FOLDERS: &str = "folders";
 
 /// The engine and the sink it reports to, held as Tauri state.
 pub struct Core {
@@ -71,6 +74,10 @@ impl Core {
         })?;
 
         let sink = Arc::new(ChannelSink::default());
+        let codex = CodexSetup {
+            folders: data_dir.join(BOT_FOLDERS),
+            launcher: Arc::new(launcher),
+        };
         let engine = Engine::new(EngineConfig {
             store,
             keys: Arc::new(SystemKeys::new(KEY_SERVICE)),
@@ -85,6 +92,7 @@ impl Core {
             idle_timeout: Duration::from_secs(120),
             keepalive_timeout: Duration::from_secs(35),
             interview_timeout: Duration::from_secs(120),
+            codex,
         })
         .map_err(|error| {
             StartError::Failed(format!("couldn't start the session engine: {error}"))
@@ -121,6 +129,16 @@ impl Sink for ChannelSink {
             // A closed webview is not the engine's problem.
             let _ = channel.send(update);
         }
+    }
+}
+
+/// Finds Codex where the person said, or where it usually is. A sandboxed copy of Mosspit
+/// never finds it, since it couldn't start it.
+fn launcher(given: &str) -> Arc<dyn Launcher> {
+    if crate::flatpak::app_id().is_some() {
+        Arc::new(NoCodex)
+    } else {
+        Arc::new(ProcessLauncher::new(given))
     }
 }
 

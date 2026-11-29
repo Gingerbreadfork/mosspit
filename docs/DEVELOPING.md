@@ -2,7 +2,9 @@
 
 Mosspit is built with Tauri 2 and SvelteKit (Svelte 5) in single-page mode, with a Rust core that owns connections, stored events and all logic. The Svelte interface draws views and sends intents, and the Tauri shell wires the two together.
 
-Every backend is reached over an HTTP API: Hermes's API server and OpenAI-compatible model servers. Every call is made from the Rust core, so API keys never reach the webview. Command-line agents come later, for subscriptions such as Codex.
+There are three kinds of backend. Hermes's API server and OpenAI-compatible model servers are reached over HTTP. A ChatGPT subscription is reached through OpenAI's Codex tool: the core starts `codex app-server` with that one fixed argument, speaks its JSON-RPC protocol over the process's standard input and output, and stops it when Mosspit quits. Every call is made from the Rust core, so API keys never reach the webview, and Mosspit never sees the ChatGPT account's password or tokens.
+
+A bot on Codex runs commands on this computer. It may do one of two things in its folder, each mapped to one fixed Codex sandbox and approval policy: read, with `read-only` and `untrusted`, or read and change files, with `workspace-write` and `on-request`. Any other stored value is refused, and no approval is ever answered for the person. The Codex adapter's tests replay a recorded exchange through an app server held in memory, so they never start Codex.
 
 ## Platforms
 
@@ -114,11 +116,13 @@ To attach packages to an existing release again, run the Release workflow by han
 ```text
 crates/core/         the Rust core, with no UI code
   src/backend.rs     the interface every backend adapter implements
-  src/adapters/      Hermes API server and OpenAI-compatible chat, and their shared HTTP helpers
+  src/adapters/      Hermes API server, OpenAI-compatible chat and Codex's app server, and the shared HTTP helpers
+  src/adapters/codex/  finding and starting Codex, its JSON-RPC connection, a turn's events, the account and the two choices
   src/attachment.rs  what can be attached to a message, and the text a model gets for it
   src/event.rs       the shared events adapters translate into
   src/engine.rs      runs turns and tells the UI what changed
   src/engine/hermes.rs  a Hermes server's own conversations and the bots it hosts
+  src/engine/codex.rs   a ChatGPT backend: finding Codex, signing in, and each bot's folder
   src/engine/schedules.rs  schedules: the scheduler's pass, runs and their conversations
   src/schedule.rs    when a schedule's rule comes due, and the rule in words
   src/thread.rs      turns stored events into the rows of a conversation

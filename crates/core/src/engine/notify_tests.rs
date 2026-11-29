@@ -45,6 +45,7 @@ impl Rig {
                 role: String::new(),
                 instructions: String::new(),
                 look: String::new(),
+                codex: None,
             })
             .unwrap();
         (bot.conversation, bot.id)
@@ -358,6 +359,7 @@ async fn trials_announce_nothing() {
         role: String::new(),
         instructions: String::new(),
         model: Some("test-model".into()),
+        codex: None,
     };
     let settles_as = async |state: RunState| {
         for _ in 0..400 {

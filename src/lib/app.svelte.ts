@@ -15,6 +15,9 @@ import type {
 	Billing,
 	BotId,
 	BotView,
+	CodexModel,
+	CodexSettings,
+	CodexStatus,
 	CommandError,
 	ConversationView,
 	HermesConversationView,
@@ -793,18 +796,59 @@ export function loadModels(backend: string): Promise<string[]> {
 	return call(() => core.models(backend));
 }
 
-export async function newBot(backend: string, handle: string, name: string, model: string | null, identity: core.Identity) {
-	const bot = await call(() => core.newBot(backend, handle, name, model, 'desk', identity));
+export async function newBot(
+	backend: string,
+	handle: string,
+	name: string,
+	model: string | null,
+	identity: core.Identity,
+	codex: CodexSettings | null = null
+) {
+	const bot = await call(() => core.newBot(backend, handle, name, model, 'desk', identity, codex));
 	if (!app.bots.some((b) => b.id === bot.id)) setBots([...app.bots, bot]);
 	await select(bot.id);
 	return bot;
 }
 
-export async function editBot(id: BotId, handle: string, name: string, model: string | null, identity: core.Identity) {
-	const bot = await call(() => core.editBot(id, handle, name, model, identity));
+export async function editBot(
+	id: BotId,
+	handle: string,
+	name: string,
+	model: string | null,
+	identity: core.Identity,
+	codex: CodexSettings | null = null
+) {
+	const bot = await call(() => core.editBot(id, handle, name, model, identity, codex));
 	setBots(app.bots.map((b) => (b.id === bot.id ? bot : b)));
 	app.edits += 1;
 	return bot;
+}
+
+export function loadCodexModels(backend: string): Promise<CodexModel[]> {
+	return call(() => core.codexModels(backend));
+}
+
+export function codexStatus(path: string): Promise<CodexStatus> {
+	return call(() => core.codexStatus(path));
+}
+
+export function codexSignIn(path: string): Promise<void> {
+	return call(() => core.codexSignIn(path));
+}
+
+export function codexCancelSignIn(path: string): Promise<void> {
+	return call(() => core.codexCancelSignIn(path));
+}
+
+/** Reads a ChatGPT backend's account and usage again. */
+export async function codexCheck(id: string) {
+	const view = await call(() => core.codexCheck(id));
+	app.backends = app.backends.map((b) => (b.id === view.id ? view : b));
+	return view;
+}
+
+export function chooseFolder(): Promise<string | null> {
+	return call(() => core.chooseFolder());
 }
 
 export function getIdentity(id: BotId): Promise<IdentityView> {

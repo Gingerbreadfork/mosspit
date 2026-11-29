@@ -3,7 +3,7 @@
   <img alt="Mosspit, and six of its bots, each a small moss ball with a face: one waiting on you, one thinking, one running a tool, one stuck, one done and one resting." src="docs/readme/hero-light.svg">
 </picture>
 
-A desktop app for keeping several AI bots and talking to each of them, on your own Hermes Agent server or any server that speaks the OpenAI chat API.
+A desktop app for keeping several AI bots and talking to each of them, on your own Hermes Agent server, any server that speaks the OpenAI chat API, or your ChatGPT subscription.
 
 Each bot is a small moss ball, and its face shows what it is doing. A bot waiting on you wears a ring. One that is thinking bobs under a few bubbles, one running a tool gets on with it, one that is stuck frowns, one that is done smiles, and one at rest sleeps. A glance at the list tells you which bot needs you.
 
@@ -34,7 +34,7 @@ Mosspit can send a bot a message on a schedule: every day, on weekdays, every fe
 
 ### You can talk to it while it works
 
-Send a message while a bot is working. A Hermes bot reads it after its current step. A bot on any other backend gets it once its reply is done.
+Send a message while a bot is working. A bot on Hermes or on your ChatGPT subscription reads it after its current step. A bot on an OpenAI-compatible server gets it once its reply is done.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/talk-dark.svg">
@@ -98,11 +98,15 @@ Then start Hermes again. In Mosspit the address is that machine and the API serv
 
 **Any server that speaks the OpenAI chat API.** The address ends in `/v1`, such as `http://host:port/v1`. Add an API key if the server asks for one. You choose the model when you make a bot, from the list the server gives.
 
+**Your ChatGPT subscription.** Mosspit reaches it through OpenAI's Codex command-line tool, so install Codex first. Choose **ChatGPT subscription** as the kind. Mosspit looks for Codex where it is usually installed, and runs the newest copy if it finds more than one. If you keep it somewhere else, say where under **Where Codex is**. Press **Sign in with ChatGPT** to sign in in your browser, and the form moves on by itself once you have. Mosspit never sees your password. The backend's row shows your plan and how much of each usage limit is used. One ChatGPT backend is all Mosspit needs. A sandboxed Flatpak copy of Mosspit can't start Codex, so it doesn't offer this kind.
+
+A bot on your ChatGPT subscription runs commands and changes files on this computer, inside Codex's own sandbox. It works in a folder: its own empty one, which Mosspit makes, or one you choose. In that folder it may either read, asking before it runs or changes anything, or read and change files, asking before anything beyond that. Every request shows the exact command and the folder it would run in, and you allow it once, allow it for the rest of that conversation's session, or deny it.
+
 An address that starts with `http://` and is not on your own computer is marked "not encrypted", because anyone on that network can read the key.
 
 ### Make a bot and say hello
 
-Press **New** or Ctrl+N. Give the bot a name and a role, choose its backend, and choose a model or, on Hermes, which of the server's bots it runs as. Instructions are optional: write your own, start from an example, or press **Draft with an interview**. **Try it** on the right is a scratch conversation that uses what you have written, and nothing in it is saved.
+Press **New** or Ctrl+N. Give the bot a name and a role, choose its backend, and choose a model or, on Hermes, which of the server's bots it runs as. On your ChatGPT subscription you also choose its thinking effort, its folder and what it may do there. Instructions are optional: write your own, start from an example, or press **Draft with an interview**. **Try it** on the right is a scratch conversation that uses what you have written, and nothing in it is saved.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/bot-editor-dark.webp">
@@ -133,8 +137,9 @@ In **Schedules**, press **New**, choose a bot and write the message it should be
 
 - Conversations, attachments, bots, schedules and settings are kept in a SQLite database at `~/.local/share/app.mosspit.client/mosspit.db`.
 - API keys are kept in your desktop's key store, never in the database. Every call to a backend is made from the app's Rust core, so keys never reach the window that draws the interface.
-- A Hermes server keeps its own copy of every conversation held on it. An OpenAI-compatible server is sent the whole conversation each turn and Mosspit keeps it.
-- Mosspit talks only to the backends you connect, and to GitHub to check for updates. There is no telemetry.
+- A Hermes server keeps its own copy of every conversation held on it, and so does Codex for a bot on your ChatGPT subscription. An OpenAI-compatible server is sent the whole conversation each turn and Mosspit keeps it.
+- Codex keeps your ChatGPT sign-in itself. Mosspit only asks it whether you are signed in, which plan you have and how much of your usage limits is used, and keeps none of that.
+- Mosspit talks only to the backends you connect, and to GitHub to check for updates. There is no telemetry. A ChatGPT backend is Codex on this computer, which talks to OpenAI itself.
 - Each message a bot is sent carries its name, role and instructions, and a note from its backend saying it is running in Mosspit, what Mosspit shows and today's date. To read, change or switch off that note, open **Backends** and press **What bots are told**.
 - The log at `~/.local/share/app.mosspit.client/logs/mosspit.log` records only ids, counts, status codes and fixed words, never what you, a bot or a server wrote.
 

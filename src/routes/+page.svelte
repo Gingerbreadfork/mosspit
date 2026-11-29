@@ -152,6 +152,7 @@
 			role: '',
 			look: open.look,
 			steers: true,
+			codex: null,
 			handle: open.handle
 		};
 	}
@@ -178,6 +179,7 @@
 			role: '',
 			look: view.look,
 			steers: true,
+			codex: bot?.codex ?? null,
 			handle: bot?.handle ?? ''
 		};
 	}

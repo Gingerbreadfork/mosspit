@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::adapters::codex::{CodexSettings, CodexStatus};
 use crate::attachment::Attachment;
 use crate::backend::{BackendKind, Capabilities};
 use crate::cost::{Cost, Micros, Price};
@@ -48,6 +49,8 @@ pub struct BotView {
     /// Whether a message sent while the bot works goes to the running turn. When false it
     /// is held and sent when the turn ends.
     pub steers: bool,
+    /// Where a bot on Codex works and what it may do. None on other backends.
+    pub codex: Option<CodexSettings>,
     /// The Hermes bot it runs on, empty for the server's default agent.
     pub handle: String,
 }
@@ -294,6 +297,8 @@ pub struct BackendView {
     /// The note as it is sent, the default for the kind until the person writes their own.
     pub note: String,
     pub note_default: String,
+    /// What Mosspit last found of Codex and the account, for a Codex backend.
+    pub codex: Option<CodexStatus>,
 }
 
 /// A whole conversation, sent when a session is opened.

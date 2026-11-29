@@ -41,7 +41,7 @@
 	{#if draft.needsModel}
 		<label class="field">
 			<span>Model</span>
-			<select bind:value={draft.model} disabled={draft.loadingModels || draft.models.length === 0}>
+			<select bind:value={draft.model} disabled={draft.loadingModels || draft.models.length === 0} onchange={() => draft.modelChanged()}>
 				{#if draft.loadingModels && (!editing || draft.models.length === 0)}
 					<option value="">Loading models…</option>
 				{:else}
@@ -49,7 +49,7 @@
 						<option value="" disabled>Choose a model</option>
 					{/if}
 					{#each draft.models as m (m)}
-						<option value={m}>{m}</option>
+						<option value={m}>{draft.modelName(m)}</option>
 					{/each}
 				{/if}
 			</select>
