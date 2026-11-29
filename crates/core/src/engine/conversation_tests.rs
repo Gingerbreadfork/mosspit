@@ -502,6 +502,7 @@ async fn a_new_role_is_noted_in_the_current_conversation_only() {
         .edit_bot(
             &bot.id,
             EditBot {
+                backend: None,
                 handle: String::new(),
                 name: "Fern".into(),
                 model: Some("test-model".into()),

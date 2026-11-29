@@ -1,5 +1,7 @@
 //! The commands the UI calls. Each one hands its work to the session engine.
 
+use std::collections::BTreeMap;
+
 use mosspit_core::adapters::acp::{AcpStatus, AgentOption, AgentSettings, AgentView, agent_views};
 use mosspit_core::adapters::claude::{ClaudeModel, ClaudeStatus};
 use mosspit_core::adapters::codex::{CodexModel, CodexSettings, CodexStatus};
@@ -7,7 +9,7 @@ use mosspit_core::attachment::Attachment;
 use mosspit_core::backend::{Answer, BackendKind, Probe, Secret};
 use mosspit_core::cost::{Billing, Micros, Price};
 use mosspit_core::engine::{
-    AttachTo, EditBot, Engine, EngineError, NewBackend, NewBot, ScheduleDraft, TrialDraft,
+    AttachTo, EditBot, Engine, EngineError, MoveBot, NewBackend, NewBot, ScheduleDraft, TrialDraft,
 };
 use mosspit_core::ids::{AttachmentId, BackendId, BotId, RequestId, ScheduleId, SessionId};
 use mosspit_core::interview::{InterviewContext, InterviewDraft, InterviewQuestion};
@@ -164,6 +166,7 @@ pub fn new_bot(
 pub fn edit_bot(
     core: State<'_, Core>,
     bot: BotId,
+    backend: Option<BackendId>,
     handle: String,
     name: String,
     model: Option<String>,
@@ -174,6 +177,7 @@ pub fn edit_bot(
     agent: Option<AgentSettings>,
 ) -> CommandResult<BotView> {
     let edit = EditBot {
+        backend,
         handle,
         name,
         model,
@@ -184,6 +188,25 @@ pub fn edit_bot(
         agent,
     };
     Ok(core.engine.edit_bot(&bot, edit)?)
+}
+
+/// Moves a bot to another backend or model, keeping what else it had that still applies.
+#[tauri::command]
+pub fn move_bot(
+    core: State<'_, Core>,
+    bot: BotId,
+    backend: BackendId,
+    handle: Option<String>,
+    model: Option<String>,
+    options: Option<BTreeMap<String, String>>,
+) -> CommandResult<BotView> {
+    let to = MoveBot {
+        backend,
+        handle,
+        model,
+        options,
+    };
+    Ok(core.engine.move_bot(&bot, to)?)
 }
 
 #[tauri::command]

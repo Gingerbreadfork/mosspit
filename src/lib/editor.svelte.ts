@@ -33,7 +33,6 @@ export class BotDraft {
 	bot = $state<BotId | null>(null);
 	/** What is saved, when editing. */
 	saved = $state<SavedIdentity | null>(null);
-	backendLabel = $state('');
 
 	name = $state('');
 	role = $state('');
@@ -49,6 +48,9 @@ export class BotDraft {
 	replaced = $state<Replaced | null>(null);
 
 	backendId = $state('');
+	/** The backend and model saved, when editing. */
+	savedBackend = $state('');
+	savedModel = $state('');
 	/** The Hermes bot it runs on, empty for the server's default agent. */
 	handle = $state('');
 	savedHandle = $state('');
@@ -80,6 +82,10 @@ export class BotDraft {
 	loadError = $state('');
 
 	backend = $derived(app.backends.find((b) => b.id === this.backendId));
+	/** Whether an edited bot is set to move to another backend. */
+	moving = $derived(this.mode === 'edit' && this.backendId !== this.savedBackend);
+	/** Why an edited bot's backend and model can't change now, in the core's words. */
+	unmovable = $derived(this.mode === 'edit' ? (app.bots.find((b) => b.id === this.bot)?.unmovable ?? null) : null);
 	/** The agents the backend's Hermes section lists, the default first. Empty for a chat backend. */
 	agents = $derived(app.hermes.find((s) => s.backend === this.backendId)?.agents ?? []);
 	/** Hermes picks its own model, and an agent offers its model among its options. */
@@ -119,7 +125,8 @@ export class BotDraft {
 	valid = $derived(this.ready && this.name.trim() !== '' && this.backendId !== '' && (!this.needsModel || this.model !== ''));
 	changed = $derived(
 		this.saved !== null &&
-			(this.handle !== this.savedHandle ||
+			(this.moving ||
+				this.handle !== this.savedHandle ||
 				this.codexChanged ||
 				this.agentChanged ||
 				identityChanged(
@@ -146,8 +153,8 @@ export class BotDraft {
 		}
 		this.mode = 'edit';
 		this.bot = bot.id;
-		this.backendId = bot.backend;
-		this.backendLabel = bot.backend_label;
+		this.backendId = this.savedBackend = bot.backend;
+		this.savedModel = bot.model ?? '';
 		this.handle = this.savedHandle = bot.handle;
 		this.name = bot.name;
 		this.look = bot.look;
@@ -185,10 +192,29 @@ export class BotDraft {
 		}
 	}
 
+	/**
+	 * Called when another backend is chosen. Going back to the saved one brings back what the
+	 * bot has there; another starts on that backend's own choices, keeping the folder.
+	 */
+	backendChanged() {
+		if (this.mode === 'edit' && !this.moving) {
+			this.handle = this.savedHandle;
+			this.model = this.savedModel;
+			this.models = this.model ? [this.model] : [];
+			if (this.savedCodex) this.effort = this.savedCodex.effort;
+			if (this.savedAgent) {
+				this.chosen = { ...this.savedAgent.options };
+				this.optionsFor = this.backendId;
+			}
+		}
+		this.fillModels();
+	}
+
 	/** Fills the model list for the backend. A slower earlier answer is dropped. */
 	async fillModels(keep = '') {
 		const id = this.backendId;
-		const editing = this.mode === 'edit';
+		// A new bot, or one moving elsewhere, starts on the backend's own choices.
+		const editing = this.mode === 'edit' && !this.moving;
 		this.modelError = '';
 		if (!editing) {
 			this.models = [];
@@ -324,8 +350,10 @@ export class BotDraft {
 		const codex = this.hasPlace ? { ...this.codexSettings } : null;
 		const agent = this.isAgent ? { folder: this.folder, options: { ...this.agentSettings.options } } : null;
 		if (this.mode === 'new') await newBot(this.backendId, this.handle, this.name, model, identity, codex, agent);
-		else if (this.bot) await editBot(this.bot, this.handle, this.name, model, identity, codex, agent);
+		else if (this.bot) await editBot(this.bot, this.backendId, this.handle, this.name, model, identity, codex, agent);
 		this.savedHandle = this.handle;
+		this.savedBackend = this.backendId;
+		this.savedModel = this.model;
 		if (codex) this.savedCodex = codex;
 		if (agent) this.savedAgent = agent;
 	}

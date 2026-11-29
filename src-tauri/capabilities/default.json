@@ -17,6 +17,7 @@
     "allow-models",
     "allow-new-bot",
     "allow-edit-bot",
+    "allow-move-bot",
     "allow-delete-bot",
     "allow-new-conversation",
     "allow-conversations",

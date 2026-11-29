@@ -36,6 +36,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (10, SCHEMA_V10),
     (11, SCHEMA_V11),
     (12, SCHEMA_V12),
+    (13, SCHEMA_V13),
 ];
 
 const SCHEMA_V1: &str = "
@@ -294,6 +295,10 @@ UPDATE backends SET command = json_object('program', base_url, 'args', json_arra
     WHERE kind = 'codex' AND base_url != '';
 ALTER TABLE bots ADD COLUMN options TEXT NOT NULL DEFAULT '{}';
 ";
+
+/// A conversation can hold a move to another backend, which an older Mosspit can't read, so
+/// the version rises with nothing else changed.
+const SCHEMA_V13: &str = "";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -782,8 +787,8 @@ impl Store {
         Ok(())
     }
 
-    /// Inserts or updates a bot. An update keeps the stored backend, current conversation
-    /// and `created_at_ms`; `set_current` changes the current conversation.
+    /// Inserts or updates a bot. An update keeps the stored current conversation and
+    /// `created_at_ms`; `set_current` changes the current conversation.
     pub fn save_bot(&self, bot: &BotRecord) -> Result<(), StoreError> {
         insert_bot(&self.conn(), bot)
     }
@@ -1759,6 +1764,7 @@ fn insert_bot(conn: &Connection, bot: &BotRecord) -> Result<(), StoreError> {
             current, created_at_ms, handle, folder, access, effort, options)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
          ON CONFLICT (id) DO UPDATE SET
+            backend = excluded.backend,
             name = excluded.name,
             model = excluded.model,
             density = excluded.density,

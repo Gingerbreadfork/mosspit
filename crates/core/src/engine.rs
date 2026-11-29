@@ -23,6 +23,7 @@ use crate::backend::{
 };
 use crate::cost::{Cost, CostTotal, Price, PriceTable, format_usd, format_usd_exact};
 use crate::event::{BackendEvent, EndReason, Envelope, RequestKind, RequestOutcome, Usage};
+use crate::handover;
 use crate::identity::{checked_instructions, checked_role, tidy_instructions, tidy_role};
 use crate::ids::{AttachmentId, BackendId, BotId, RequestId, ScheduleId, SessionId, TurnId};
 use crate::interview::{
@@ -168,6 +169,8 @@ pub struct NewBot {
 }
 
 pub struct EditBot {
+    /// The backend it moves to, or none to stay on its own.
+    pub backend: Option<BackendId>,
     /// The Hermes bot it runs on, empty for the server's default agent.
     pub handle: String,
     pub name: String,
@@ -179,6 +182,19 @@ pub struct EditBot {
     pub codex: Option<CodexSettings>,
     /// Where a bot on an agent works and the options it chose. Ignored on other backends.
     pub agent: Option<AgentSettings>,
+}
+
+/// A quick change of a bot's backend and model. Everything else the backend needs is what the
+/// bot last had, or the backend's default.
+pub struct MoveBot {
+    pub backend: BackendId,
+    /// The Hermes bot it runs on. None keeps its own on the same server, and takes the
+    /// server's default agent on another.
+    pub handle: Option<String>,
+    pub model: Option<String>,
+    /// An agent's option values by id. None keeps its own on the same agent, and takes the
+    /// agent's defaults on another.
+    pub options: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// Where a new attachment goes.
@@ -640,6 +656,7 @@ impl Engine {
         for trial in trials {
             self.trial_close(&trial.id).await?;
         }
+        self.move_off(id)?;
         self.remove_section(id).await?;
         self.inner.store.delete_backend(id)?;
         lock(&self.inner.backends).retain(|(backend, _), _| backend != id);
@@ -692,7 +709,10 @@ impl Engine {
                     .unwrap_or((String::new(), BackendKind::OpenAi));
                 let count = counts.get(&bot.id).copied().unwrap_or_default();
                 let view = live_view(live.get(&current.id), kind);
-                Some(bot_view(bot, current, count, label, view))
+                let unmovable = moving::unmovable(&live, &bot);
+                let mut row = bot_view(bot, current, count, label, view);
+                row.unmovable = unmovable;
+                Some(row)
             })
             .collect())
     }
@@ -736,9 +756,9 @@ impl Engine {
         self.bot_view_of(&bot.id)
     }
 
-    /// Sets a bot's name, identity and, for a chat bot, its model. A Hermes bot keeps no model,
-    /// since Hermes chooses its own. Changes apply from the next turn, and a new role or
-    /// instructions are noted in the current conversation.
+    /// Sets a bot's name, identity, backend and model. A Hermes bot keeps no model, since
+    /// Hermes chooses its own. Changes apply from the next turn, and a move or a new role or
+    /// instructions are noted in the current conversation. A move is refused while the bot works.
     pub fn edit_bot(&self, id: &BotId, edit: EditBot) -> Result<BotView, EngineError> {
         let name = edit.name.trim();
         if name.is_empty() {
@@ -747,30 +767,54 @@ impl Engine {
         let role = checked_role(&edit.role).map_err(EngineError::Invalid)?;
         let instructions =
             checked_instructions(&edit.instructions).map_err(EngineError::Invalid)?;
+        let _switching = lock(&self.inner.switching);
         let mut bot = self.bot_record(id)?;
-        let backend = self.backend_record(&bot.backend)?;
-        let handle = self.checked_handle(&bot.backend, &edit.handle)?;
-        if handle != bot.handle {
-            self.move_to_agent(&mut bot, &handle)?;
-        }
-        if backend.kind == BackendKind::OpenAi {
-            let model = edit.model.as_deref().map(str::trim).unwrap_or_default();
-            if model.is_empty() {
+        let before = bot.clone();
+        let target = edit.backend.unwrap_or_else(|| bot.backend.clone());
+        let backend = self.backend_record(&target)?;
+        let handle = self.checked_handle(&target, &edit.handle)?;
+        let model = edit.model.as_deref().map(str::trim).unwrap_or_default();
+        bot.model = match backend.kind {
+            BackendKind::Hermes => None,
+            BackendKind::OpenAi if model.is_empty() => {
                 return Err(EngineError::Invalid("Choose a model for the bot.".into()));
             }
-            bot.model = Some(model.to_owned());
+            _ => (!model.is_empty()).then(|| model.to_owned()),
+        };
+        bot.backend = target;
+        bot.handle = handle;
+        let moved = bot.backend != before.backend || bot.handle != before.handle;
+        let remodelled = bot.model != before.model;
+        if moved || remodelled {
+            self.ensure_movable(&before)?;
         }
+        if moved && backend.id != before.backend {
+            self.check_schedules_allowed(&before, &backend)?;
+        }
+        let kind_changed = !self
+            .backend_record(&before.backend)
+            .is_ok_and(|old| old.kind == backend.kind);
         if matches!(backend.kind, BackendKind::Codex | BackendKind::ClaudeCode) {
-            let model = edit.model.as_deref().map(str::trim).unwrap_or_default();
-            bot.model = (!model.is_empty()).then(|| model.to_owned());
-            if let Some(settings) = edit.codex {
+            let kept = (moved || kind_changed).then(|| CodexSettings {
+                folder: bot.folder.clone(),
+                access: crate::adapters::codex::Access::parse(&bot.access)
+                    .unwrap_or(crate::adapters::codex::Access::Read),
+                effort: if kind_changed {
+                    String::new()
+                } else {
+                    bot.effort.clone()
+                },
+            });
+            if let Some(settings) = edit.codex.or(kept) {
                 self.set_codex_settings(&mut bot, settings)?;
             }
         }
         if backend.kind == BackendKind::Acp {
-            let model = edit.model.as_deref().map(str::trim).unwrap_or_default();
-            bot.model = (!model.is_empty()).then(|| model.to_owned());
-            if let Some(settings) = edit.agent {
+            let kept = moved.then(|| AgentSettings {
+                folder: bot.folder.clone(),
+                options: std::collections::BTreeMap::new(),
+            });
+            if let Some(settings) = edit.agent.or(kept) {
                 self.set_agent_settings(&mut bot, settings)?;
             }
         }
@@ -781,6 +825,9 @@ impl Engine {
         bot.instructions = instructions;
         self.inner.store.save_bot(&bot)?;
         if let Some(current) = &bot.current {
+            if moved || remodelled {
+                self.carry_over(current, &bot, remodelled)?;
+            }
             self.note_identity_change(current, change)?;
         }
 
@@ -797,6 +844,56 @@ impl Engine {
             self.emit_pending();
         }
         self.bot_view_of(id)
+    }
+
+    /// Moves a bot to another backend or model, keeping its identity and whatever else it had
+    /// that still applies there. Refused as `edit_bot` refuses.
+    pub fn move_bot(&self, id: &BotId, to: MoveBot) -> Result<BotView, EngineError> {
+        let bot = self.bot_record(id)?;
+        let same = to.backend == bot.backend;
+        let model = to
+            .model
+            .map(|model| model.trim().to_owned())
+            .filter(|model| !model.is_empty());
+        let effort = if same && model == bot.model {
+            bot.effort.clone()
+        } else {
+            String::new()
+        };
+        let handle = to.handle.unwrap_or_else(|| {
+            if same {
+                bot.handle.clone()
+            } else {
+                String::new()
+            }
+        });
+        let options = to.options.unwrap_or_else(|| {
+            if same {
+                bot.options.clone()
+            } else {
+                std::collections::BTreeMap::new()
+            }
+        });
+        let edit = EditBot {
+            backend: Some(to.backend),
+            handle,
+            name: bot.name.clone(),
+            model,
+            role: bot.role.clone(),
+            instructions: bot.instructions.clone(),
+            look: bot.look.clone(),
+            codex: Some(CodexSettings {
+                folder: bot.folder.clone(),
+                access: crate::adapters::codex::Access::parse(&bot.access)
+                    .unwrap_or(crate::adapters::codex::Access::Read),
+                effort,
+            }),
+            agent: Some(AgentSettings {
+                folder: bot.folder.clone(),
+                options,
+            }),
+        };
+        self.edit_bot(id, edit)
     }
 
     /// A bot's identity and the text it sends to the model.
@@ -1217,6 +1314,7 @@ impl Engine {
     /// goes to the run on a backend that takes it, and is held for the next turn otherwise.
     pub async fn send(&self, session: &SessionId, text: &str) -> Result<(), EngineError> {
         let text = text.trim();
+        self.follow_bot(session)?;
         let (record, request) = match self.begin_turn(session, Outgoing::New(text))? {
             Begun::Turn(turn) => *turn,
             Begun::Waiting { flush: true } => {
@@ -1264,6 +1362,7 @@ impl Engine {
             Some(text) => Outgoing::Edited(text, attachments),
             None => Outgoing::Again,
         };
+        self.follow_bot(session)?;
         let record = self.session_record(session)?;
         // Found first, so a backend that can't be used refuses before anything is taken back.
         let backend = self.session_backend(&record).await?;
@@ -1355,12 +1454,11 @@ impl Engine {
                             "There is no message to send again yet.".into()
                         })
                     })?;
-                    let first = state.thread.turn_count() == 1 && !state.thread.continued();
                     let joined = state.thread.last_joined().to_vec();
                     if edit && !joined.is_empty() {
                         return Err(EngineError::Invalid(JOINED_EDIT.into()));
                     }
-                    let redo = redo_plan(state.kind, turn, first, edit)?;
+                    let redo = plan(state, turn, edit)?;
                     let message = match outgoing {
                         Outgoing::Edited(text, kept) => {
                             let attachments = match kept {
@@ -1400,7 +1498,19 @@ impl Engine {
         let mut changed = false;
         if let Some(redo) = &redo {
             if let Some(from) = redo.take_back {
+                // A move noted after the turn stays noted, now ahead of the turn sent again.
+                let moves: Vec<BackendEvent> = self
+                    .inner
+                    .store
+                    .events_after(session, from.saturating_sub(1), usize::MAX)?
+                    .into_iter()
+                    .map(|stored| stored.event)
+                    .filter(|event| matches!(event, BackendEvent::Moved { .. }))
+                    .collect();
                 self.ingest(session, &BackendEvent::TakenBack { from })?;
+                for moved in &moves {
+                    self.ingest(session, moved)?;
+                }
                 if redo.first {
                     record.title.clear();
                 }
@@ -1410,14 +1520,21 @@ impl Engine {
                 changed = true;
             }
         }
-        // Only a backend that keeps nothing is sent the history.
-        let history = {
+        // A backend that keeps nothing is sent the history. One that keeps sessions is
+        // handed the earlier conversation when this turn starts a new session there.
+        let (history, handover) = {
             let live = lock(&self.inner.live);
             match live.get(session) {
-                Some(state) if state.kind == BackendKind::OpenAi => state
-                    .thread
-                    .history_with(|text, attachments| self.expand(text, attachments))?,
-                _ => Vec::new(),
+                Some(state) if state.kind == BackendKind::OpenAi => (
+                    state
+                        .thread
+                        .history_with(|text, attachments| self.expand(text, attachments))?,
+                    None,
+                ),
+                Some(state) if record.remote_id.is_none() => {
+                    (Vec::new(), handover::compose(state.thread.items()))
+                }
+                _ => (Vec::new(), None),
             }
         };
 
@@ -1466,10 +1583,18 @@ impl Engine {
         }
         self.transition(session, Input::Submitted)?;
 
+        let mut text = parts.join("\n\n");
+        if let Some(handover) = handover {
+            text = if text.is_empty() {
+                handover
+            } else {
+                format!("{handover}\n\n{text}")
+            };
+        }
         let request = TurnRequest {
             session: record.remote_id.clone().map(SessionId::new),
             history,
-            text: parts.join("\n\n"),
+            text,
             images,
             instructions,
             model: who.model,
@@ -3613,9 +3738,13 @@ impl Engine {
             })?;
         let backend = self.backend_record(&bot.backend)?;
         let count = u32::try_from(conversations.len()).unwrap_or(u32::MAX);
-        let view = live_view(lock(&self.inner.live).get(&current.id), backend.kind);
+        let live = lock(&self.inner.live);
+        let view = live_view(live.get(&current.id), backend.kind);
+        let unmovable = moving::unmovable(&live, &bot);
         let label = backend.label;
-        Ok(bot_view(bot, current, count, label, view))
+        let mut row = bot_view(bot, current, count, label, view);
+        row.unmovable = unmovable;
+        Ok(row)
     }
 
     fn emit_bots(&self) {
@@ -3891,14 +4020,29 @@ fn redo_plan(
     }
 }
 
+/// How a live session's last turn can be tried again or edited. A turn from before a move to a
+/// new session was never seen where the conversation is now, so it can always be replaced.
+fn plan(state: &Live, turn: &TurnSummary, edit: bool) -> Result<Redo, EngineError> {
+    let first = state.thread.turn_count() == 1 && !state.thread.continued();
+    if turn.outcome != TurnOutcome::Open && state.thread.before_move(turn) {
+        return Ok(Redo {
+            take_back: Some(turn.start),
+            first,
+            fresh_session: false,
+        });
+    }
+    let mut redo = redo_plan(state.kind, turn, state.thread.opens_session(), edit)?;
+    redo.first = first;
+    Ok(redo)
+}
+
 /// What the last turn of a live session allows right now.
 fn last_turn_view(state: &Live) -> LastTurn {
     let Some(turn) = state.thread.last_turn() else {
         return LastTurn::default();
     };
-    let first = state.thread.turn_count() == 1 && !state.thread.continued();
     let at_rest = !state.tracker.active() && !state.carry && state.waiting.is_empty();
-    let allowed = |edit| at_rest && redo_plan(state.kind, turn, first, edit).is_ok();
+    let allowed = |edit| at_rest && plan(state, turn, edit).is_ok();
     LastTurn {
         try_again: allowed(false),
         edit: allowed(true) && state.thread.last_joined().is_empty(),
@@ -3957,6 +4101,7 @@ fn bot_view(
             options: bot.options.clone(),
         }),
         handle: bot.handle,
+        unmovable: None,
     }
 }
 
@@ -4505,6 +4650,7 @@ mod claude;
 mod claude_tests;
 mod codex;
 mod local;
+mod moving;
 pub use acp::{AcpSetup, AgentLaunch, AgentLauncherFor};
 pub use claude::{ClaudeLauncherFor, ClaudeSetup};
 pub use codex::CodexSetup;
@@ -4522,3 +4668,6 @@ mod schedule_tests;
 
 #[cfg(test)]
 mod note_tests;
+
+#[cfg(test)]
+mod move_tests;

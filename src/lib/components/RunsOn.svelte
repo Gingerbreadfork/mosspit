@@ -4,44 +4,46 @@
 
 	let { draft }: { draft: BotDraft } = $props();
 
+	const id = $props.id();
 	const editing = $derived(draft.mode === 'edit');
+	/** The backend and model stay as they are while the bot works, unless already changed here. */
+	const fixed = $derived(draft.unmovable !== null && !draft.moving && draft.handle === draft.savedHandle);
+	const moved = $derived(editing && (draft.moving || draft.handle !== draft.savedHandle));
+	const where = $derived(draft.handle || draft.backend?.label || 'the new backend');
 </script>
 
 <section class="runs" class:single={!draft.needsModel} aria-label="Runs on">
-	{#if editing}
-		<div class="field">
-			<span>Backend</span>
-			<p class="fixed">{draft.backendLabel}</p>
-		</div>
-	{:else}
-		<label class="field">
-			<span>Backend</span>
-			<select bind:value={draft.backendId} onchange={() => draft.fillModels()}>
-				{#each app.backends as b (b.id)}
-					<option value={b.id}>{b.label}</option>
-				{/each}
-			</select>
-		</label>
-	{/if}
+	<label class="field">
+		<span>Backend</span>
+		<select
+			bind:value={draft.backendId}
+			disabled={fixed}
+			aria-describedby={fixed ? `${id}-why` : undefined}
+			onchange={() => draft.backendChanged()}
+		>
+			{#each app.backends as b (b.id)}
+				<option value={b.id}>{b.label}</option>
+			{/each}
+		</select>
+	</label>
 	{#if draft.agents.length > 1}
 		<label class="field wide">
 			<span>Hermes bot</span>
-			<select bind:value={draft.handle}>
+			<select bind:value={draft.handle} disabled={fixed}>
 				{#each draft.agents as agent (agent.handle)}
 					<option value={agent.handle}>{agent.handle ? agent.name : `${agent.name}, the default`}</option>
 				{/each}
 			</select>
 		</label>
-		{#if editing && draft.handle !== draft.savedHandle}
-			<p class="note wide">
-				Hermes keeps each of its bots' conversations apart, so {draft.name.trim() || 'the bot'} starts a new conversation.
-			</p>
-		{/if}
 	{/if}
 	{#if draft.needsModel}
 		<label class="field">
 			<span>Model</span>
-			<select bind:value={draft.model} disabled={draft.loadingModels || draft.models.length === 0} onchange={() => draft.modelChanged()}>
+			<select
+				bind:value={draft.model}
+				disabled={fixed || draft.loadingModels || draft.models.length === 0}
+				onchange={() => draft.modelChanged()}
+			>
 				{#if draft.loadingModels && (!editing || draft.models.length === 0)}
 					<option value="">Loading models…</option>
 				{:else}
@@ -60,6 +62,14 @@
 	{:else if draft.backend?.kind === 'hermes'}
 		<p class="note wide">Hermes chooses its own model.</p>
 	{/if}
+	{#if fixed}
+		<p class="note wide" id="{id}-why">{draft.unmovable}</p>
+	{:else if moved}
+		<p class="note wide">
+			{draft.name.trim() || 'The bot'} carries on in the same conversation, and its next message brings {where} up to date
+			with what was said so far.
+		</p>
+	{/if}
 </section>
 
 <style>
@@ -76,11 +86,5 @@
 
 	.wide {
 		grid-column: 1 / -1;
-	}
-
-	.fixed {
-		display: flex;
-		align-items: center;
-		min-height: var(--target);
 	}
 </style>

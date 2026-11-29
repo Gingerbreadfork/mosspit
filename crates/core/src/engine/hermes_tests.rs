@@ -562,8 +562,9 @@ async fn one_of_the_person_s_bots_runs_on_a_hermes_bot() {
         )
     );
 
-    // Its conversation lives with the researcher, so moving to the default starts a new one.
+    // Moving to the default carries on in the same conversation, noted there.
     let edit = |handle: &str| EditBot {
+        backend: None,
         handle: handle.into(),
         name: "Fern".into(),
         model: None,
@@ -575,11 +576,18 @@ async fn one_of_the_person_s_bots_runs_on_a_hermes_bot() {
     };
     let moved = rig.engine.edit_bot(&bot.id, edit("")).unwrap();
     assert_eq!(moved.handle, "");
-    assert_ne!(moved.conversation, bot.conversation);
-    assert_eq!(moved.conversations, 2);
-    // An empty conversation simply moves along.
+    assert_eq!(moved.conversation, bot.conversation);
+    assert_eq!(moved.conversations, 1);
     let back = rig.engine.edit_bot(&bot.id, edit("researcher")).unwrap();
     assert_eq!(back.conversation, moved.conversation);
+    let lines = rig.texts(&back.conversation);
+    assert_eq!(
+        &lines[lines.len() - 2..],
+        [
+            "Quiet note: Now on Home.",
+            "Quiet note: Now on researcher on Home."
+        ]
+    );
     let record = rig
         .engine
         .inner

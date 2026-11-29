@@ -264,6 +264,19 @@ impl ClaudeBackend {
         }
     }
 
+    /// Stops the process kept for a session when no turn runs in it. Claude Code keeps the
+    /// session itself, so it can still be carried on later.
+    pub async fn let_go(&self, session: &str) {
+        let mut processes = self.processes.lock().await;
+        let idle = processes
+            .get(session)
+            .is_some_and(|process| !process.busy());
+        if idle && let Some(process) = processes.remove(session) {
+            drop(processes);
+            process.stop().await;
+        }
+    }
+
     /// The models Claude Code offers, asking it when none are known yet.
     async fn models(&self) -> Result<Vec<ClaudeModel>, BackendError> {
         if lock(&self.account).models.is_empty() {

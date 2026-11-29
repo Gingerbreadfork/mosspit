@@ -181,7 +181,8 @@ impl RunTracker {
             | BackendEvent::Read
             | BackendEvent::Charged { .. }
             | BackendEvent::StartedFresh
-            | BackendEvent::Continued => {}
+            | BackendEvent::Continued
+            | BackendEvent::Moved { .. } => {}
         }
     }
 

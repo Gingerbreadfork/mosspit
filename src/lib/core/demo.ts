@@ -438,7 +438,8 @@ function bot(id: string, name: string, title: string, state: RunState, sinceMs: 
 		steers: b.kind !== 'open_ai' && b.kind !== 'acp',
 		codex: b.kind === 'codex' ? { ...CODEX_PLACE } : b.kind === 'claude_code' ? { ...CLAUDE_PLACE } : null,
 		agent: b.kind === 'acp' ? { folder: '', options: {} } : null,
-		handle: ''
+		handle: '',
+		unmovable: null
 	};
 }
 
@@ -1928,7 +1929,77 @@ function emit(update: ViewUpdate) {
 }
 
 function emitBots() {
+	for (const b of bots) b.unmovable = unmovableOf(b);
 	emit({ type: 'bots', bots: structuredClone(bots) });
+}
+
+/** Why a bot's backend and model can't change now, in the core's words, or null when they can. */
+function unmovableOf(b: BotView): string | null {
+	if (b.state === 'waiting') return `${b.name} is waiting on you, so its backend and model can't change until you answer.`;
+	if ((sessions[b.conversation]?.waiting.length ?? 0) > 0) {
+		return `${b.name} has a message waiting to be sent, so its backend and model can't change until it goes.`;
+	}
+	if (isBusy(b.state)) return `${b.name} is working, so its backend and model can't change until it finishes.`;
+	return null;
+}
+
+/** Where each bot last worked and what it could do there, kept while it runs elsewhere. */
+const places: Record<string, CodexSettings> = {};
+
+interface Move {
+	backend: string;
+	handle: string;
+	model: string | null;
+	codex: CodexSettings | null;
+	agent: AgentSettings | null;
+}
+
+/** Moves a demo bot as the core does: refused while it works, noted in its conversation. */
+function moveDemoBot(b: BotView, to: Move) {
+	const target = backends.find((x) => x.id === to.backend);
+	if (!target) fail('not_found', 'That backend no longer exists.');
+	const handle = checkedHandle(target, to.handle);
+	const model = target.kind === 'hermes' ? null : (to.model ?? '').trim() || null;
+	if (target.kind === 'open_ai' && !model) fail('invalid', 'Choose a model for the bot.');
+	const moved = target.id !== b.backend || handle !== b.handle;
+	const remodelled = model !== b.model;
+	if (moved || remodelled) {
+		const why = unmovableOf(b);
+		if (why) fail('busy', why);
+	}
+	if (moved && target.acp && !target.acp.schedules && demoSchedules.some((x) => x.bot === b.id)) {
+		fail(
+			'invalid',
+			`${target.acp.name}'s terms allow it to run only for a person at the keyboard, so ${b.name} can't move there while it has schedules. Delete its schedules first.`
+		);
+	}
+	const kind = target.kind;
+	const place = b.codex ?? (b.agent ? { ...places[b.id], folder: b.agent.folder } : places[b.id]);
+	if (kind === 'codex' || kind === 'claude_code') {
+		const kept = place ? { folder: place.folder ?? '', access: place.access ?? 'read', effort: '' } : null;
+		b.codex = checkedPlace(to.codex ?? (moved ? kept : b.codex));
+		b.agent = null;
+	} else if (kind === 'acp') {
+		const kept = { folder: place?.folder ?? '', options: {} };
+		b.agent = checkedAgent(to.agent ?? (moved ? kept : b.agent));
+		b.codex = null;
+	} else {
+		if (place) places[b.id] = { folder: place.folder ?? '', access: place.access ?? 'read', effort: '' };
+		b.codex = null;
+		b.agent = null;
+	}
+	if (b.codex) places[b.id] = { ...b.codex };
+	b.backend = target.id;
+	b.backend_label = target.label;
+	b.handle = handle;
+	b.model = model;
+	b.steers = kind !== 'open_ai' && kind !== 'acp';
+	if (moved || remodelled) {
+		const where = handle ? `${handle} on ${target.label}` : target.label;
+		const named = [...CLAUDE_MODELS, ...CODEX_MODELS].find((m) => m.id === model)?.name;
+		const shown = kind === 'claude_code' || kind === 'codex' ? (named ?? model) : model;
+		noteIdentity(b.conversation, `Now on ${where}${shown ? ` with ${shown}` : ''}.`);
+	}
 }
 
 function patch(session: string, ...patches: ThreadPatch[]) {
@@ -2841,6 +2912,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 	switch (cmd) {
 		case 'subscribe':
 			channel = args.channel as Channel<ViewUpdate>;
+			for (const b of bots) b.unmovable = unmovableOf(b);
 			return structuredClone({ bots, backends, pending: pendingList(), hermes: sectionsView(), schedules: schedulesView() });
 		case 'test_backend':
 			await wait(500);
@@ -2934,6 +3006,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 			checkIdentity(role, text);
 			const id = fresh('s');
 			const view: BotView = {
+				unmovable: null,
 				id,
 				conversation: fresh('c'),
 				conversations: 1,
@@ -2964,48 +3037,43 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 		}
 		case 'edit_bot': {
 			const b = findBot(botId);
-			const s = sessions[b.conversation];
 			const name = (args.name as string).trim();
 			if (!name) fail('invalid', 'Give the bot a name.');
-			const kind = backends.find((x) => x.id === b.backend)?.kind;
-			if (kind === 'open_ai') {
-				const model = ((args.model as string | null) ?? '').trim();
-				if (!model) fail('invalid', 'Choose a model for the bot.');
-				b.model = model;
-			}
-			if (kind === 'codex' || kind === 'claude_code') {
-				b.model = ((args.model as string | null) ?? '').trim() || null;
-				if (args.codex) b.codex = checkedPlace(args.codex as CodexSettings);
-			}
-			if (kind === 'acp') {
-				b.model = ((args.model as string | null) ?? '').trim() || null;
-				if (args.agent) b.agent = checkedAgent(args.agent as AgentSettings);
-			}
 			const role = tidyRole((args.role as string) ?? '');
 			const text = ((args.instructions as string) ?? '').trim();
 			checkIdentity(role, text);
+			moveDemoBot(b, {
+				backend: (args.backend as string | null) ?? b.backend,
+				handle: (args.handle as string) ?? '',
+				model: (args.model as string | null) ?? null,
+				codex: (args.codex as CodexSettings | null) ?? null,
+				agent: (args.agent as AgentSettings | null) ?? null
+			});
 			const note = identityNote(b.role, role, instructions[b.id] ?? '', text);
-			const backend = backends.find((x) => x.id === b.backend)!;
-			const handle = checkedHandle(backend, (args.handle as string) ?? '');
-			if (handle !== b.handle) {
-				atRest(b);
-				b.handle = handle;
-				// Hermes keeps each bot's conversations apart, so one with messages stays with the old one.
-				if ((s?.items.length ?? 0) > 0) {
-					const id = fresh('c');
-					sessions[id] = base(b.id);
-					park(b);
-					show(b, id);
-					b.conversations += 1;
-				}
-			}
 			b.name = name;
 			b.role = role;
 			b.look = ((args.look as string) ?? '').trim() || name;
 			instructions[b.id] = text;
 			emitBots();
 			noteIdentity(b.conversation, note);
-			if (s?.request) emitPending();
+			if (sessions[b.conversation]?.request) emitPending();
+			return structuredClone(b);
+		}
+		case 'move_bot': {
+			const b = findBot(botId);
+			const backend = args.backend as string;
+			const same = backend === b.backend;
+			const model = ((args.model as string | null) ?? '').trim() || null;
+			const folder = b.codex?.folder ?? b.agent?.folder ?? places[b.id]?.folder ?? '';
+			const access = b.codex?.access ?? places[b.id]?.access ?? 'read';
+			moveDemoBot(b, {
+				backend,
+				handle: (args.handle as string | null) ?? (same ? b.handle : ''),
+				model,
+				codex: { folder, access, effort: same && model === b.model ? (b.codex?.effort ?? '') : '' },
+				agent: { folder, options: (args.options as Record<string, string> | null) ?? (same ? { ...(b.agent?.options ?? {}) } : {}) }
+			});
+			emitBots();
 			return structuredClone(b);
 		}
 		case 'identity': {

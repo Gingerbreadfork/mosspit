@@ -214,6 +214,7 @@ async fn a_role_shapes_replies_and_an_edit_applies_next(kind: BackendKind) {
         .edit_bot(
             &bot,
             EditBot {
+                backend: None,
                 handle: String::new(),
                 name: "Juniper".into(),
                 model: live.model.clone(),

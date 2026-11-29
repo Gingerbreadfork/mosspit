@@ -415,6 +415,7 @@ async fn a_due_schedule_runs_in_a_new_conversation_with_the_bot_as_it_is_then() 
             .edit_bot(
                 &bot.id,
                 EditBot {
+                    backend: None,
                     handle: String::new(),
                     name: "Fern".into(),
                     model: Some("new-model".into()),

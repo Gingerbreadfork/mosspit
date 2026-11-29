@@ -824,6 +824,7 @@ export async function newBot(
 
 export async function editBot(
 	id: BotId,
+	backend: string,
 	handle: string,
 	name: string,
 	model: string | null,
@@ -831,7 +832,20 @@ export async function editBot(
 	codex: CodexSettings | null = null,
 	agent: AgentSettings | null = null
 ) {
-	const bot = await call(() => core.editBot(id, handle, name, model, identity, codex, agent));
+	const bot = await call(() => core.editBot(id, backend, handle, name, model, identity, codex, agent));
+	setBots(app.bots.map((b) => (b.id === bot.id ? bot : b)));
+	app.edits += 1;
+	return bot;
+}
+
+/** Moves a bot to another backend or model. Throws a `CommandError` that says why it can't. */
+export async function moveBot(
+	id: BotId,
+	backend: string,
+	model: string | null,
+	options: Record<string, string> | null = null
+) {
+	const bot = await call(() => core.moveBot(id, backend, model, null, options));
 	setBots(app.bots.map((b) => (b.id === bot.id ? bot : b)));
 	app.edits += 1;
 	return bot;

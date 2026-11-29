@@ -57,6 +57,8 @@ pub struct BotView {
     pub agent: Option<AgentSettings>,
     /// The Hermes bot it runs on, empty for the server's default agent.
     pub handle: String,
+    /// Why its backend and model can't change now, in one sentence. None when they can.
+    pub unmovable: Option<String>,
 }
 
 /// One Hermes server's section of the rail.

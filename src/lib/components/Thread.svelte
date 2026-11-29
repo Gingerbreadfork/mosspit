@@ -23,6 +23,7 @@
 	import { ruleInLine } from '$lib/schedules';
 	import { moodOf } from '$lib/types';
 	import { faces } from '$lib/ui.svelte';
+	import ModelMenu from './ModelMenu.svelte';
 	import RequestDock from './RequestDock.svelte';
 	import Transcript from './Transcript.svelte';
 
@@ -624,7 +625,9 @@
 					bind:this={picker}
 					onchange={onpicked}
 				/>
-				{#if bot.model}
+				{#if kind === 'bot'}
+					<ModelMenu {bot} {onedit} />
+				{:else if bot.model}
 					<span class="chip">{bot.model}</span>
 				{/if}
 				<span class="hint">{hint}</span>

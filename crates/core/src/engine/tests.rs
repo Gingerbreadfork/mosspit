@@ -1420,6 +1420,7 @@ fn request_results_are_written_in_words() {
 
 fn edit(name: &str, model: Option<&str>) -> EditBot {
     EditBot {
+        backend: None,
         handle: String::new(),
         name: name.into(),
         model: model.map(Into::into),
@@ -1556,6 +1557,7 @@ async fn a_rename_while_a_request_waits_updates_the_pending_list() {
 
 fn identity_edit(name: &str, role: &str, instructions: &str, look: &str) -> EditBot {
     EditBot {
+        backend: None,
         handle: String::new(),
         name: name.into(),
         model: None,
@@ -1737,6 +1739,7 @@ async fn with_the_note_off_a_chat_bot_sends_its_identity_first_on_every_turn() {
         .edit_bot(
             &rig.bot_of(&session),
             EditBot {
+                backend: None,
                 handle: String::new(),
                 model: Some("test-model".into()),
                 ..identity_edit("Fern", "Reviews code", "Be brief.", "")
@@ -1805,6 +1808,7 @@ async fn a_change_of_role_or_instructions_is_written_into_the_conversation() {
     let first = rig_with(Store::open(&path).unwrap());
     let session = first.chat_bot(&server).await;
     let edit = |role: &str, instructions: &str, look: &str| EditBot {
+        backend: None,
         handle: String::new(),
         model: Some("test-model".into()),
         ..identity_edit("Fern", role, instructions, look)
@@ -1839,6 +1843,7 @@ async fn a_change_of_role_or_instructions_is_written_into_the_conversation() {
         (edit("", "", "moss-3"), None),
         (
             EditBot {
+                backend: None,
                 handle: String::new(),
                 name: "Moss".into(),
                 ..edit("", "", "moss-3")

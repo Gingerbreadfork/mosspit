@@ -313,6 +313,7 @@ mod tests {
             codex: None,
             agent: None,
             handle: String::new(),
+            unmovable: None,
         }
     }
 

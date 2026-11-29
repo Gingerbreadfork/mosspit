@@ -224,6 +224,8 @@ pub struct ThreadBuilder {
     /// The messages that joined a turn's first one before the backend took the turn on, by
     /// the turn's start. They started the turn together with it.
     joined: BTreeMap<u64, Vec<(String, Vec<Attachment>)>>,
+    /// The numbers of the moves after which the next turn starts a new session, oldest first.
+    moves: Vec<u64>,
 }
 
 impl ThreadBuilder {
@@ -352,6 +354,12 @@ impl ThreadBuilder {
                 self.end_turn(&mut out);
                 self.note(&mut out, id, at_ms, Tone::Quiet, "Continued in Mosspit.");
             }
+            BackendEvent::Moved { to, fresh } => {
+                if *fresh {
+                    self.moves.push(event.seq);
+                }
+                self.note(&mut out, id, at_ms, Tone::Quiet, &format!("Now on {to}."));
+            }
         }
         out
     }
@@ -419,7 +427,8 @@ impl ThreadBuilder {
             | BackendEvent::Settled { .. }
             | BackendEvent::Read
             | BackendEvent::Charged { .. }
-            | BackendEvent::Continued => {}
+            | BackendEvent::Continued
+            | BackendEvent::Moved { .. } => {}
         }
     }
 
@@ -522,6 +531,7 @@ impl ThreadBuilder {
     fn take_back(&mut self, out: &mut Vec<ThreadPatch>, from: u64) {
         self.turns.retain(|turn| turn.start < from);
         self.joined.retain(|start, _| *start < from);
+        self.moves.retain(|seq| *seq < from);
         self.open_message = None;
         self.open_tools = None;
         if !self.requests.is_empty() {
@@ -564,6 +574,21 @@ impl ThreadBuilder {
     /// Whether the conversation's first turn was had elsewhere, so no turn here starts it.
     pub fn continued(&self) -> bool {
         self.continued
+    }
+
+    /// Whether the last turn is the first of the backend session it runs in: the first since
+    /// the last move to a new session, or the conversation's first when it never moved.
+    pub fn opens_session(&self) -> bool {
+        match self.moves.last() {
+            Some(moved) => self.turns.iter().filter(|turn| turn.start > *moved).count() == 1,
+            None => self.turns.len() == 1 && !self.continued,
+        }
+    }
+
+    /// Whether a turn came before the last move to a new session, so the backend the
+    /// conversation is on now never saw it.
+    pub fn before_move(&self, turn: &TurnSummary) -> bool {
+        self.moves.last().is_some_and(|moved| turn.start < *moved)
     }
 
     /// The request now waiting: the oldest one still open.

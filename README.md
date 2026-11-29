@@ -127,6 +127,8 @@ Press **New** or Ctrl+N. Give the bot a name and a role, choose its backend, and
 
 Press **Create**, type in the message box at the bottom and press Enter.
 
+You can change a bot's backend and model whenever it isn't working on something. Choose them in **Edit**, or press the model beside **Attach** in the message box for a quick change of just those two. The bot carries on in the same conversation, and a line in it says where the bot now runs. The new backend hasn't seen what was said, so your next message takes the conversation so far along with it. A long conversation takes its most recent part, attachments go by their names, and tool calls are named in a few words. A bot's older conversations move the same way when you next write in them.
+
 ### Look at what Hermes already has
 
 A Hermes backend gets its own section in the list on the left. It holds the server's own conversations, from wherever they started. Open one to read it, and press **Continue in Mosspit** to carry on with a copy here. The original stays where it is.
@@ -149,7 +151,7 @@ In **Schedules**, press **New**, choose a bot and write the message it should be
 
 - Conversations, attachments, bots, schedules and settings are kept in a SQLite database at `~/.local/share/app.mosspit.client/mosspit.db`.
 - API keys are kept in your desktop's key store, never in the database. Every call to a backend is made from the app's Rust core, so keys never reach the window that draws the interface.
-- A Hermes server keeps its own copy of every conversation held on it. So does Codex for a bot on your ChatGPT subscription, Claude Code for a bot on it, and a command-line agent for each bot that runs on it. An OpenAI-compatible server is sent the whole conversation each turn and Mosspit keeps it.
+- A Hermes server keeps its own copy of every conversation held on it. So does Codex for a bot on your ChatGPT subscription, Claude Code for a bot on it, and a command-line agent for each bot that runs on it. An OpenAI-compatible server is sent the whole conversation each turn and Mosspit keeps it. When a bot moves to another backend, the earlier conversation is sent to the new one with your next message, and what the old one kept stays there.
 - Codex keeps your ChatGPT sign-in itself. Mosspit only asks it whether you are signed in, which plan you have and how much of your usage limits is used, and keeps none of that.
 - Claude Code keeps its own sign-in and settings. Mosspit only starts it, with a fixed list of arguments and the bot's model, thinking effort, instructions and conversation, and asks it whether you are signed in, which plan you have and how much of your usage limits is used. It reads nothing in Claude Code's configuration folder, keeps none of what it is told about your account, and stops each Claude Code it started ten minutes after its last turn and when Mosspit quits.
 - A command-line agent keeps its own sign-in. Mosspit only starts it, with no arguments but the ones it needs or the ones you allowed, and reads none of its settings, sign-in files or tokens.

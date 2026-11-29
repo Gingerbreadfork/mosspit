@@ -67,4 +67,8 @@ agent: AgentSettings | null,
 /**
  * The Hermes bot it runs on, empty for the server's default agent.
  */
-handle: string, };
+handle: string, 
+/**
+ * Why its backend and model can't change now, in one sentence. None when they can.
+ */
+unmovable: string | null, };

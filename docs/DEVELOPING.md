@@ -142,8 +142,10 @@ crates/core/         the Rust core, with no UI code
   src/engine/acp.rs     a command-line agent backend: finding the agent, its options, each bot's folder
   src/engine/local.rs   the commands the person allowed, and the bots' folders
   src/engine/schedules.rs  schedules: the scheduler's pass, runs and their conversations
+  src/engine/moving.rs  moving a bot to another backend or model, and how its conversations follow
   src/schedule.rs    when a schedule's rule comes due, and the rule in words
   src/thread.rs      turns stored events into the rows of a conversation
+  src/handover.rs    the conversation so far, as handed to a backend that starts a new session in it
   src/run_state.rs   turns events into the run state the UI shows
   src/view.rs        what the UI draws
   src/cost.rs        prices and cost

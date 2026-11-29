@@ -146,9 +146,13 @@ export async function newBot(
 	return invoke<BotView>('new_bot', { backend, handle, name, model, density, ...identity, codex, agent });
 }
 
-/** Sets a bot's name, identity, model and Hermes bot. A Hermes bot ignores the model. */
+/**
+ * Sets a bot's name, identity, backend, model and Hermes bot. A Hermes bot ignores the model.
+ * A change of backend or model is refused while the bot works.
+ */
 export async function editBot(
 	bot: BotId,
+	backend: BackendId,
 	handle: string,
 	name: string,
 	model: string | null,
@@ -156,7 +160,21 @@ export async function editBot(
 	codex: CodexSettings | null = null,
 	agent: AgentSettings | null = null
 ): Promise<BotView> {
-	return invoke<BotView>('edit_bot', { bot, handle, name, model, ...identity, codex, agent });
+	return invoke<BotView>('edit_bot', { bot, backend, handle, name, model, ...identity, codex, agent });
+}
+
+/**
+ * Moves a bot to another backend or model, keeping what else it had that still applies.
+ * `handle` and `options` left null keep the bot's own on the same backend.
+ */
+export async function moveBot(
+	bot: BotId,
+	backend: BackendId,
+	model: string | null,
+	handle: string | null = null,
+	options: Record<string, string> | null = null
+): Promise<BotView> {
+	return invoke<BotView>('move_bot', { bot, backend, handle, model, options });
 }
 
 /** A bot's identity and the exact text it sends to the model. */

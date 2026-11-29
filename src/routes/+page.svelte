@@ -154,7 +154,8 @@
 			steers: true,
 			codex: null,
 			agent: null,
-			handle: open.handle
+			handle: open.handle,
+			unmovable: null
 		};
 	}
 
@@ -182,7 +183,8 @@
 			steers: true,
 			codex: bot?.codex ?? null,
 			agent: bot?.agent ?? null,
-			handle: bot?.handle ?? ''
+			handle: bot?.handle ?? '',
+			unmovable: null
 		};
 	}
 

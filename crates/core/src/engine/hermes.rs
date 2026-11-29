@@ -445,32 +445,6 @@ impl Engine {
         Ok(handle.to_owned())
     }
 
-    /// Points a bot at another Hermes agent. Its current conversation lives with the old one,
-    /// so it moves along while empty, and otherwise a new conversation takes its place.
-    pub(super) fn move_to_agent(
-        &self,
-        bot: &mut BotRecord,
-        handle: &str,
-    ) -> Result<(), EngineError> {
-        let _switching = lock(&self.inner.switching);
-        bot.handle = handle.to_owned();
-        if let Some(current) = bot.current.clone() {
-            self.ensure_at_rest(&bot.name, &current, "")?;
-            if self.is_empty(&current)? {
-                let mut record = self.session_record(&current)?;
-                record.handle = handle.to_owned();
-                self.inner.store.save_session(&record)?;
-                lock(&self.inner.live).remove(&current);
-                return Ok(());
-            }
-        }
-        let fresh = self.conversation_record(bot);
-        self.inner.store.save_session(&fresh)?;
-        self.inner.store.set_current(&bot.id, &fresh.id)?;
-        bot.current = Some(fresh.id);
-        Ok(())
-    }
-
     /// The name an agent goes by: the server's label for its default agent, else its handle.
     pub(super) fn agent_name(
         &self,

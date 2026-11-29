@@ -965,7 +965,7 @@ fn a_newer_database_is_refused_and_left_untouched() {
         result,
         Err(StoreError::TooNew {
             found: 99,
-            known: 12
+            known: 13
         })
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -2155,4 +2155,41 @@ fn a_version_11_database_keeps_codexs_given_path_as_allowed_and_leaves_a_copy() 
     assert!(bot.options.is_empty());
     drop(store);
     assert!(dir.path().join("mosspit.db.before-v11").exists());
+}
+
+#[test]
+fn a_version_12_database_is_kept_as_a_copy_before_it_can_hold_a_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    version_4_database(&path);
+    {
+        let conn = Connection::open(&path).unwrap();
+        for sql in [
+            SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
+            SCHEMA_V12,
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 12).unwrap();
+    }
+
+    let store = Store::open(&path).unwrap();
+    let session = store.sessions().unwrap()[0].id.clone();
+    let moved = BackendEvent::Moved {
+        to: "Claude Code with Haiku".into(),
+        fresh: true,
+    };
+    store.append_event(&session, None, &moved, 5).unwrap();
+    let events = store.events_after(&session, 0, usize::MAX).unwrap();
+    assert_eq!(events.last().unwrap().event, moved);
+    drop(store);
+
+    let copy = Connection::open_with_flags(
+        dir.path().join("mosspit.db.before-v12"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    assert_eq!(user_version(&copy).unwrap(), 12);
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(user_version(&conn).unwrap(), 13);
 }

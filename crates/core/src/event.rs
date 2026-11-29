@@ -111,6 +111,12 @@ pub enum BackendEvent {
     /// The backend couldn't carry on the conversation's session, so it starts a new one
     /// without the earlier messages.
     StartedFresh,
+    /// The bot now runs on `to`, a backend and model in words. With `fresh` its next turn
+    /// starts a new session there. Written by the engine, never by an adapter.
+    Moved {
+        to: String,
+        fresh: bool,
+    },
 }
 
 fn no_attachments(attachments: &[Vec<Attachment>]) -> bool {
