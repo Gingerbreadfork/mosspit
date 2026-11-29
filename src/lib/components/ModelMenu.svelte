@@ -3,7 +3,6 @@
 	import { app, loadAgentOptions, loadClaudeModels, loadCodexModels, loadModels, moveBot } from '$lib/app.svelte';
 	import { defaultLabel } from '$lib/agents';
 	import { asModels } from '$lib/claude';
-	import { isUnencrypted } from '$lib/core/address';
 	import type { AgentOption, BotView, CommandError } from '$lib/core/index';
 	import { chipLabel, startingModel, withModel, withOwn, type ModelChoice } from '$lib/model-menu';
 	import { askNames, learnNames, modelName } from '$lib/model-names.svelte';
@@ -34,8 +33,6 @@
 	const backend = $derived(app.backends.find((b) => b.id === backendId));
 	const home = $derived(app.backends.find((b) => b.id === bot.backend));
 	const label = $derived(chipLabel(bot, home?.kind, modelName(home, bot.model)));
-	const plain = $derived(home !== undefined && isUnencrypted(home.base_url));
-	const plainChoice = $derived(backend !== undefined && isUnencrypted(backend.base_url));
 
 	$effect(() => askNames(home));
 	const kind = $derived(backend?.kind);
@@ -138,16 +135,13 @@
 			aria-expanded={open}
 			aria-controls="{id}-menu"
 			title="Change the backend or model"
-			aria-label="Runs on {label}{plain ? ', not encrypted' : ''}. Change the backend or model"
+			aria-label="Runs on {label}. Change the backend or model"
 			onclick={toggle}
 		>
 			{label}
 		</button>
 	{:else}
 		<span class="chip still">{label}</span>
-	{/if}
-	{#if plain}
-		<span class="plain">not encrypted</span>
 	{/if}
 	{#if open}
 		<div class="menu" id="{id}-menu" role="dialog" aria-label="Backend and model">
@@ -159,9 +153,6 @@
 					{/each}
 				</select>
 			</label>
-			{#if plainChoice}
-				<p class="note">This backend is not encrypted. Anyone on that network can read what is sent.</p>
-			{/if}
 			{#if kind === 'hermes'}
 				<p class="note">Hermes chooses its own model.</p>
 			{:else}
@@ -224,12 +215,6 @@
 	.chip.still {
 		border-color: transparent;
 		padding-inline: 0;
-	}
-
-	.plain {
-		flex: none;
-		color: var(--waiting);
-		white-space: nowrap;
 	}
 
 	button.chip:hover,

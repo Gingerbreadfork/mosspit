@@ -357,10 +357,12 @@
 					{:else}
 						<div class="line">
 							<span class="mono address">{backend.base_url}</span>
-							{#if isUnencrypted(backend.base_url)}
-								<span class="tag">not encrypted</span>
-							{/if}
 						</div>
+						{#if isUnencrypted(backend.base_url)}
+							<div class="line">
+								<span class="told">This address is not encrypted. Anyone on that network can read what is sent.</span>
+							</div>
+						{/if}
 					{/if}
 					<div class="line">
 						<span class="told">{noteLine(backend)}</span>
@@ -621,16 +623,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-
-	.tag {
-		flex: none;
-		color: var(--faint);
-		font-size: var(--text-s);
-		border: 1px solid var(--rule);
-		border-radius: var(--radius-s);
-		padding: 0 5px;
-		line-height: 18px;
 	}
 
 	.empty {

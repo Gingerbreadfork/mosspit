@@ -114,7 +114,7 @@ Before Mosspit first runs a program you typed, whether here, for another agent, 
 
 A bot on one of these agents runs commands and changes files on this computer, in its own empty folder or one you choose. The agent decides for itself when to ask first, from its own settings, and Mosspit shows you every request it makes, with the exact command or files and the buttons the agent offers. Google's terms allow its agent to run only for a person at the keyboard, so a bot on Google Antigravity can't be given a schedule. A sandboxed Flatpak copy of Mosspit can't start these agents, so it doesn't offer them.
 
-An address that starts with `http://` and is not on your own computer is marked "not encrypted", because anyone on that network can read the key.
+An address that starts with `http://` and is not on your own computer is noted as not encrypted under **Backends**, because anyone on that network can read what is sent.
 
 ### Make a bot and say hello
 
