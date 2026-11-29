@@ -4,7 +4,7 @@
 	import type { BotView, ScheduleView } from '$lib/core/index';
 	import { alive, noteProgress } from '$lib/critter/alive.svelte';
 	import Critter from '$lib/critter/Critter.svelte';
-	import { leave, point, remeasure } from '$lib/critter/ticker';
+	import { hover, leave, point, remeasure } from '$lib/critter/ticker';
 	import HermesSection from './HermesSection.svelte';
 	import SchedulesSection from './SchedulesSection.svelte';
 	import { GROUPS, inGroup, moodOf } from '$lib/types';
@@ -169,10 +169,13 @@
 								onselect(bot.id);
 							}}
 							onkeydown={(e) => onrowkeydown(e, bot.id)}
+							onpointerenter={(e) => {
+								if (e.pointerType !== 'touch') hover(bot.id);
+							}}
+							onpointerleave={() => hover(null)}
 						>
 							<span
 								class="face"
-								class:asleep={mood === 'idle'}
 								class:hop={bot.id === hopping}
 								onanimationend={(e) => {
 									// The face's own parts animate too; only the hop's end counts.
@@ -322,40 +325,6 @@
 
 	.face.hop {
 		animation: hop 440ms var(--ease);
-	}
-
-	/* The bot under the pointer perks up, and a resting one stirs in its sleep. */
-	@media (prefers-reduced-motion: no-preference) {
-		.face {
-			transition:
-				translate 260ms var(--ease),
-				scale 260ms var(--ease);
-		}
-
-		.row:hover .face:not(.asleep) {
-			translate: 0 -1px;
-			scale: 1.04;
-		}
-
-		.row:hover .face.asleep :global(.critter) {
-			animation: stir 1400ms ease-in-out;
-		}
-	}
-
-	@keyframes stir {
-		0%,
-		100% {
-			rotate: 0deg;
-		}
-		30% {
-			rotate: -4deg;
-		}
-		60% {
-			rotate: 2.5deg;
-		}
-		82% {
-			rotate: -1deg;
-		}
 	}
 
 	/* A squash, a small jump and a soft landing, like a ball of moss would. */

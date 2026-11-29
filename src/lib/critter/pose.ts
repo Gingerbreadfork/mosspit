@@ -30,6 +30,8 @@ const BLINKS = new Set<Mood>(['thinking', 'working', 'grinding', 'needs', 'error
 const GLANCES = new Set<Mood>(['needs', 'error', 'unsure']);
 /** Moods whose eyes turn toward the pointer. A resting bot is asleep. */
 const FOLLOWS = new Set<Mood>(['thinking', 'working', 'grinding', 'needs', 'error', 'unsure', 'done', 'happy']);
+/** How much taller a face stands while the pointer rests on its row. */
+const PERK = 1.04;
 /** The poses a top holds in turn, in degrees. */
 const TOP_POSES = [0, 2.5, 1, -1.5, 0.5, 2, -1, 1.5];
 
@@ -49,6 +51,8 @@ export interface PoseInput {
 	gesture?: { name: Gesture; at: number } | null;
 	/** Where the eyes look toward the pointer, or null to look around by themselves. */
 	look?: { x: number; y: number } | null;
+	/** The pointer rests on this bot's row, so it stands a little taller. */
+	perked?: boolean;
 }
 
 const phase = (t: number, at: number, period: number) => ((((t + at) % period) + period) % period) / period;
@@ -57,7 +61,7 @@ const swell = (p: number) => (1 - Math.cos(p * Math.PI * 2)) / 2;
 const steps = (v: number, n: number) => Math.round(v * n) / n;
 
 /** A face's pose at time `t`. */
-export function poseAt({ mood, t, rhythm, gesture, look }: PoseInput): Pose {
+export function poseAt({ mood, t, rhythm, gesture, look, perked }: PoseInput): Pose {
 	const p = { ...REST };
 
 	// A thinking bot bobs and a grinding one pushes, on any face that shows them.
@@ -96,6 +100,12 @@ export function poseAt({ mood, t, rhythm, gesture, look }: PoseInput): Pose {
 		p.gx += step.gx ?? 0;
 		p.gy += step.gy ?? 0;
 		p.top += step.top ?? 0;
+	}
+
+	if (perked) {
+		p.y -= 1;
+		p.sx *= PERK;
+		p.sy *= PERK;
 	}
 	return p;
 }
@@ -167,6 +177,12 @@ export function outerOf(p: Pose, foot: number): string {
 	if (x === '0' && y === '0' && tilt === '0' && sx === '1' && sy === '1') return '';
 	const f = n(foot, 1);
 	return `translate(${x}px, ${n(p.y + foot, 1)}px) rotate(${tilt}deg) scale(${sx}, ${sy}) translate(0, -${f}px)`;
+}
+
+/** The pose part of the way from `a` to `b`, for the element around the drawing. */
+export function between(a: Pose, b: Pose, k: number): Pose {
+	const mix = (from: number, to: number) => from + (to - from) * k;
+	return { ...b, x: mix(a.x, b.x), y: mix(a.y, b.y), tilt: mix(a.tilt, b.tilt), sx: mix(a.sx, b.sx), sy: mix(a.sy, b.sy) };
 }
 
 /** The custom properties the parts inside the drawing read, keyed by name. */

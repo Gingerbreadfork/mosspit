@@ -1,13 +1,23 @@
 // Runs the face clock: ten ticks a second while the window is focused, a quarter of that while
 // it is only visible, and none while it is hidden or the person has asked for less motion.
 
-import { Clock, QUIET_TICK_MS, TICK_MS, type Face } from './clock';
+import { Clock, FRAME_MS, QUIET_TICK_MS, TICK_MS, type Face } from './clock';
 
-export const clock = new Clock();
+export const clock = new Clock(true);
 
 let timer: ReturnType<typeof setInterval> | undefined;
+let frames: ReturnType<typeof setTimeout> | undefined;
 let rate = 0;
 let watching = false;
+
+/** Draws the faces that are easing, a frame at a time, until none is. */
+function ease() {
+	if (frames !== undefined || !clock.gliding) return;
+	const step = () => {
+		frames = clock.frame(performance.now()) ? setTimeout(step, FRAME_MS) : undefined;
+	};
+	frames = setTimeout(step, FRAME_MS);
+}
 
 function still(): boolean {
 	return document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches || clock.faces.size === 0;
@@ -27,7 +37,10 @@ function retime() {
 	if (timer !== undefined && rate === want) return;
 	clearInterval(timer);
 	rate = want;
-	timer = setInterval(() => clock.tick(performance.now(), rate === TICK_MS), want);
+	timer = setInterval(() => {
+		clock.tick(performance.now(), rate === TICK_MS);
+		ease();
+	}, want);
 }
 
 function watch() {
@@ -60,6 +73,11 @@ export function point(x: number, y: number) {
 
 export function leave() {
 	clock.leave(performance.now());
+}
+
+/** The pointer is on this bot's row, or on no row. */
+export function hover(id: string | null) {
+	clock.hover(id, performance.now());
 }
 
 /** The list has scrolled, so the faces are measured again. */

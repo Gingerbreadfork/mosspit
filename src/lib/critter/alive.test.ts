@@ -27,7 +27,7 @@ describe('pickGesture', () => {
 
 	it('gives each new gesture to the moods it suits', () => {
 		const seen = (mood: Mood) => new Set(Array.from({ length: 100 }, (_, i) => pickGesture(mood, i / 100)));
-		expect(seen('idle')).toEqual(new Set<Gesture>(['breathe', 'stretch', 'sway']));
+		expect(seen('idle')).toEqual(new Set<Gesture>(['breathe', 'stretch', 'sway', 'stir']));
 		expect(seen('needs')).toEqual(new Set<Gesture>(['hop', 'nod', 'lean', 'lookup', 'sway']));
 		expect(seen('done')).toEqual(new Set<Gesture>(['wiggle', 'sway', 'nod', 'lean', 'stretch']));
 		expect(seen('error')).toEqual(new Set<Gesture>(['shiver', 'sway', 'lean']));

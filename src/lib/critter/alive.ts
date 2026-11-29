@@ -2,7 +2,7 @@
 
 import type { Mood } from './draw';
 
-export type Gesture = 'blink' | 'sway' | 'breathe' | 'wiggle' | 'hop' | 'shiver' | 'stretch' | 'nod' | 'lean' | 'lookup';
+export type Gesture = 'blink' | 'sway' | 'breathe' | 'wiggle' | 'hop' | 'shiver' | 'stretch' | 'nod' | 'lean' | 'lookup' | 'stir';
 
 /**
  * A change to a face's pose for one step of a gesture. Scales multiply the face's own, the rest
@@ -65,7 +65,12 @@ export const GESTURE_STEPS: Record<Gesture, readonly Step[]> = {
 		{ ms: 1000, tilt: 5 },
 		{ ms: 150, tilt: 2.5 }
 	],
-	lookup: [{ ms: 1200, y: -0.5, gx: 0.2, gy: -1 }]
+	lookup: [{ ms: 1200, y: -0.5, gx: 0.2, gy: -1 }],
+	stir: [
+		{ ms: 400, tilt: -4 },
+		{ ms: 400, tilt: 2.5 },
+		{ ms: 300, tilt: -1 }
+	]
 };
 
 /** How long each gesture runs, in ms. */
@@ -87,7 +92,7 @@ export function stepAt(gesture: Gesture, elapsed: number): Step | null {
 // A gesture listed twice is twice as likely. A resting bot's eyes are closed, and a busy one
 // already moves, so only its parts do. Faces in the list also blink on their own.
 const GESTURES: Record<Mood, readonly Gesture[]> = {
-	idle: ['breathe', 'stretch', 'sway'],
+	idle: ['breathe', 'stretch', 'sway', 'stir'],
 	thinking: ['blink', 'sway', 'lookup'],
 	working: ['blink', 'sway', 'lookup'],
 	grinding: ['blink', 'sway'],
