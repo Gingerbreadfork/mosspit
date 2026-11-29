@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hermes-remove-bot"
+description = "Enables the hermes_remove_bot command without any pre-configured scope."
+commands.allow = ["hermes_remove_bot"]
+
+[[permission]]
+identifier = "deny-hermes-remove-bot"
+description = "Denies the hermes_remove_bot command without any pre-configured scope."
+commands.deny = ["hermes_remove_bot"]

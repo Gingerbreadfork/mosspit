@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-hour12"
+description = "Enables the set_hour12 command without any pre-configured scope."
+commands.allow = ["set_hour12"]
+
+[[permission]]
+identifier = "deny-set-hour12"
+description = "Denies the set_hour12 command without any pre-configured scope."
+commands.deny = ["set_hour12"]

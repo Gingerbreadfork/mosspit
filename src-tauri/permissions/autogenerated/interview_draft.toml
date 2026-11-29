@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-interview-draft"
+description = "Enables the interview_draft command without any pre-configured scope."
+commands.allow = ["interview_draft"]
+
+[[permission]]
+identifier = "deny-interview-draft"
+description = "Denies the interview_draft command without any pre-configured scope."
+commands.deny = ["interview_draft"]

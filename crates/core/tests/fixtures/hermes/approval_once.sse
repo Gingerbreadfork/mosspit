@@ -1,0 +1,22 @@
+: open
+
+id: 0
+data: {"event": "tool.started", "run_id": "run_107aa40c4469488da965a95eb3479831", "timestamp": 1795796419.6422064, "tool": "terminal", "preview": "rm -rf /tmp/mosspit-test/work/does-not-exist-2", "tool_call_id": "call_d31358849e4d4d438c21ad14", "seq": 0}
+
+id: 1
+data: {"event": "approval.request", "run_id": "run_107aa40c4469488da965a95eb3479831", "timestamp": 1795796419.8749769, "kind": "approval", "prompt_id": "359087dc7dd44f7ebb633268f67237ec", "execution_generation": 1, "command": "rm -rf /tmp/mosspit-test/work/does-not-exist-2", "description": "delete in root path", "choices": ["once", "deny", "session", "always"], "seq": 1}
+
+id: 2
+data: {"event": "approval.settled", "run_id": "run_107aa40c4469488da965a95eb3479831", "timestamp": 1795796420.3775873, "prompt_id": "359087dc7dd44f7ebb633268f67237ec", "execution_generation": 1, "seq": 2}
+
+id: 3
+data: {"event": "tool.completed", "run_id": "run_107aa40c4469488da965a95eb3479831", "timestamp": 1795796420.4172153, "tool": "terminal", "duration": 0, "error": false, "tool_call_id": "call_d31358849e4d4d438c21ad14", "preview": "", "seq": 3}
+
+id: 4
+data: {"event": "message.delta", "run_id": "run_107aa40c4469488da965a95eb3479831", "timestamp": 1795796420.9615073, "delta": "\n\ndone", "seq": 4}
+
+id: 5
+data: {"event": "run.completed", "run_id": "run_107aa40c4469488da965a95eb3479831", "timestamp": 1795796421.0190887, "output": "done", "usage": {"input_tokens": 23194, "output_tokens": 250, "total_tokens": 23444}, "runtime": {"provider": "", "model": "", "route_source": "global"}, "completed": true, "partial": false, "interrupted": false, "seq": 5}
+
+: stream closed
+

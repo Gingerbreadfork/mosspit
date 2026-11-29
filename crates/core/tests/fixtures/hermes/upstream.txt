@@ -1,0 +1,27 @@
+# The parts of Hermes's API server that Mosspit's adapter depends on.
+# The nightly Upstream workflow fails when one of them is gone from Hermes's source.
+route GET /health
+route GET /v1/models
+route POST /v1/runs
+route GET /v1/runs/{run_id}/events
+route POST /v1/runs/{run_id}/approval
+route POST /v1/runs/{run_id}/clarify
+route POST /v1/runs/{run_id}/stop
+route GET /v1/toolsets
+route GET /v1/skills
+route GET /api/sessions
+route GET /api/sessions/{session_id}/messages
+event message.delta
+event message.interim
+event reasoning.available
+event tool.started
+event tool.completed
+event approval.request
+event approval.settled
+event clarify.request
+event clarify.settled
+event replay.truncated
+event run.completed
+event run.cancelled
+event run.failed
+event run.interrupted

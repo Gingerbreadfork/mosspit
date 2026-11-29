@@ -1,0 +1,106 @@
+/* Design tokens. Theme and density are set on <html> with data-theme and data-density. */
+
+:root {
+	--font-sans: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+	--font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+	/* Japanese uses BIZ UDPGothic when installed, else the system CJK face. */
+	--font-ja: 'BIZ UDPGothic', 'Noto Sans CJK JP', 'Noto Sans JP', sans-serif;
+	--ease: cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+
+[data-theme='dark'] {
+	color-scheme: dark;
+	--surface: #16191a;
+	--panel: #1d2223;
+	--strip: #181c1d;
+	--chrome: #121516;
+	--rule: #2c3234;
+	--ink: #e4e8e6;
+	--ink-strong: #ffffff;
+	--quiet: #a9b2ae;
+	--faint: #8c9692;
+	--moss: #86b86f;
+	--on-moss: #10200c;
+	--live: #62b4c0;
+	--waiting: #e2aa4e;
+	--waiting-fill: #241f15;
+	--waiting-rule: #3d3526;
+	--stuck: #e57e66;
+	--added: #1e3022;
+	--removed: #33211f;
+	--ring: #c98b2b;
+	--control: #646e6b;
+	--control-dock: #7d6e50;
+	--hover: #1a1e1f;
+	/* How strongly key hints show against the text around them. */
+	--hint: 60%;
+}
+
+[data-theme='light'] {
+	color-scheme: light;
+	--surface: #f5f6f5;
+	--panel: #ffffff;
+	--strip: #eceeed;
+	--chrome: #eceeed;
+	--rule: #d3d9d6;
+	--ink: #1a1f1d;
+	--ink-strong: #000000;
+	--quiet: #5c6762;
+	--faint: #66706b;
+	--moss: #356b2f;
+	--on-moss: #ffffff;
+	--live: #1f7480;
+	--waiting: #8f5c0e;
+	--waiting-fill: #ffffff;
+	--waiting-rule: #d3d9d6;
+	--stuck: #ae3d28;
+	--added: #e3efe0;
+	--removed: #f6e1dc;
+	--ring: #9a6a1a;
+	--control: #7f8985;
+	--control-dock: #8f5c0e;
+	--hover: #eef0ef;
+	--hint: 80%;
+}
+
+/* Type: --read is the size of a conversation's prose, --text the interface, --text-s what sits
+   beside it, --text-l a heading. Nothing on screen is smaller than --text-s. */
+[data-density='desk'] {
+	--read: 15px;
+	--line-read: 24px;
+	--text-l: 16px;
+	--text: 14px;
+	--text-s: 13px;
+	--row-s: 30px;
+	--line: 21px;
+	--code: 13px;
+	--row: 32px;
+	--face: 22px;
+	--face-list: 44px;
+	--list-row: 60px;
+	--face-large: 32px;
+	--radius-s: 4px;
+	--radius-m: 6px;
+	--radius-l: 8px;
+	--target: 26px;
+}
+
+[data-density='home'] {
+	--read: 17px;
+	--line-read: 27px;
+	--text-l: 18px;
+	--text: 16px;
+	--text-s: 14px;
+	--row-s: 48px;
+	--line: 24px;
+	--code: 14px;
+	--row: 60px;
+	--face: 44px;
+	--face-list: 44px;
+	--list-row: 64px;
+	--face-large: 44px;
+	--radius-s: 8px;
+	--radius-m: 8px;
+	--radius-l: 12px;
+	--target: 44px;
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-interview-questions"
+description = "Enables the interview_questions command without any pre-configured scope."
+commands.allow = ["interview_questions"]
+
+[[permission]]
+identifier = "deny-interview-questions"
+description = "Denies the interview_questions command without any pre-configured scope."
+commands.deny = ["interview_questions"]

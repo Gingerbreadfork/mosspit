@@ -1,0 +1,5 @@
+# Where ts-rs writes the TypeScript types for the UI, and how it maps i64 and u64.
+# Run `pnpm types` to regenerate them.
+[env]
+TS_RS_EXPORT_DIR = { value = "src/lib/core/bindings", relative = true }
+TS_RS_LARGE_INT = "number"

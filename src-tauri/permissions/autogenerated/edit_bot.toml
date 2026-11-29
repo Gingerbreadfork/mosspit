@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-bot"
+description = "Enables the edit_bot command without any pre-configured scope."
+commands.allow = ["edit_bot"]
+
+[[permission]]
+identifier = "deny-edit-bot"
+description = "Denies the edit_bot command without any pre-configured scope."
+commands.deny = ["edit_bot"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-prices"
+description = "Enables the prices command without any pre-configured scope."
+commands.allow = ["prices"]
+
+[[permission]]
+identifier = "deny-prices"
+description = "Denies the prices command without any pre-configured scope."
+commands.deny = ["prices"]

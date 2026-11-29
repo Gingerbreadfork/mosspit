@@ -1,0 +1,107 @@
+/* The editor's right-hand panes: Try it and the interview. */
+
+.side-pane {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	height: 100%;
+}
+
+.side-pane .intro {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 16px 20px 12px;
+	border-bottom: 1px solid var(--rule);
+}
+
+.side-pane h3 {
+	font-size: var(--text);
+	font-weight: 600;
+}
+
+.side-pane .ask {
+	min-height: var(--target);
+	padding: 0 10px;
+	border: 1px solid var(--control);
+	border-radius: var(--radius-m);
+	text-align: left;
+	transition: background-color 120ms var(--ease);
+}
+
+.side-pane .ask:disabled {
+	opacity: 0.5;
+}
+
+.side-pane .bottom {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 0 20px 14px;
+}
+
+.side-pane .composer {
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+	border: 1px solid var(--control);
+	border-radius: var(--radius-l);
+	padding: 8px 8px 8px 12px;
+	background: var(--panel);
+}
+
+.side-pane .composer:focus-within {
+	border-color: var(--live);
+}
+
+.side-pane .composer.disabled {
+	opacity: 0.6;
+}
+
+.side-pane .composer textarea {
+	flex: 1;
+	min-width: 0;
+	resize: none;
+	border: 0;
+	background: none;
+	color: var(--ink);
+	font: inherit;
+	outline: none;
+}
+
+.side-pane .composer textarea::placeholder {
+	color: var(--faint);
+}
+
+.side-pane .act {
+	flex: none;
+	min-height: var(--target);
+	padding: 0 10px;
+	border: 1px solid var(--control);
+	border-radius: var(--radius-m);
+	transition: background-color 120ms var(--ease);
+}
+
+.side-pane .row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.side-pane .quiet-btn {
+	flex: none;
+	min-height: var(--target);
+	padding: 0 8px;
+	border: 1px solid var(--control);
+	border-radius: var(--radius-m);
+	color: var(--quiet);
+	font-size: var(--text-s);
+	transition: background-color 120ms var(--ease);
+}
+
+.side-pane .ask:hover:not(:disabled),
+.side-pane .act:hover:not(:disabled),
+.side-pane .quiet-btn:hover:not(:disabled) {
+	background: var(--hover);
+}

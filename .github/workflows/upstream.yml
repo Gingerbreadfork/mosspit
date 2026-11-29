@@ -1,0 +1,22 @@
+name: Upstream
+
+# Looks every night at whether Hermes still has what Mosspit's adapter depends on.
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hermes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Fetch Hermes
+        run: git clone --depth 1 https://github.com/NousResearch/hermes-agent.git hermes-agent
+
+      - name: Check the routes and events Mosspit depends on
+        run: .github/scripts/hermes-upstream.sh hermes-agent

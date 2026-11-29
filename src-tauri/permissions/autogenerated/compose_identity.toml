@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-compose-identity"
+description = "Enables the compose_identity command without any pre-configured scope."
+commands.allow = ["compose_identity"]
+
+[[permission]]
+identifier = "deny-compose-identity"
+description = "Denies the compose_identity command without any pre-configured scope."
+commands.deny = ["compose_identity"]

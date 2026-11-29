@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resume-schedule"
+description = "Enables the resume_schedule command without any pre-configured scope."
+commands.allow = ["resume_schedule"]
+
+[[permission]]
+identifier = "deny-resume-schedule"
+description = "Denies the resume_schedule command without any pre-configured scope."
+commands.deny = ["resume_schedule"]

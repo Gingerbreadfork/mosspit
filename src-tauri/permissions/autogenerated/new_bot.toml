@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-new-bot"
+description = "Enables the new_bot command without any pre-configured scope."
+commands.allow = ["new_bot"]
+
+[[permission]]
+identifier = "deny-new-bot"
+description = "Denies the new_bot command without any pre-configured scope."
+commands.deny = ["new_bot"]

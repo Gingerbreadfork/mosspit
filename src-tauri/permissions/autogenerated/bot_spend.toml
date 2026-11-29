@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bot-spend"
+description = "Enables the bot_spend command without any pre-configured scope."
+commands.allow = ["bot_spend"]
+
+[[permission]]
+identifier = "deny-bot-spend"
+description = "Denies the bot_spend command without any pre-configured scope."
+commands.deny = ["bot_spend"]

@@ -1,0 +1,61 @@
+/* A conversation as Transcript draws it, shared with the editor's interview. */
+
+.conversation {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+}
+
+/* Short threads sit just above the composer, where the eye already is. */
+.conversation .thread {
+	width: 100%;
+	max-width: 760px;
+	margin-inline: auto;
+	padding-inline: 20px;
+	margin-top: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	padding-block: 16px;
+}
+
+.conversation .who {
+	font-size: var(--text-s);
+	color: var(--faint);
+}
+
+.conversation .who b {
+	color: var(--ink);
+	font-size: var(--text);
+	font-weight: 600;
+}
+
+/* Prose is set larger than the interface around it, on a line long enough to read without
+   losing the place. */
+.conversation .text {
+	font-size: var(--read);
+	line-height: var(--line-read);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.conversation .you {
+	border-left: 2px solid var(--rule);
+	padding-left: 12px;
+}
+
+.conversation .event {
+	font-size: var(--text-s);
+	color: var(--quiet);
+}
+
+.conversation .event .time {
+	color: var(--faint);
+	margin-right: 4px;
+}
+
+.conversation .event.stuck {
+	color: var(--stuck);
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-interview-cancel"
+description = "Enables the interview_cancel command without any pre-configured scope."
+commands.allow = ["interview_cancel"]
+
+[[permission]]
+identifier = "deny-interview-cancel"
+description = "Denies the interview_cancel command without any pre-configured scope."
+commands.deny = ["interview_cancel"]

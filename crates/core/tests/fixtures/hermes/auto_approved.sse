@@ -1,0 +1,139 @@
+: open
+
+id: 0
+data: {"event": "tool.started", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792394.7752888, "tool": "terminal", "preview": "rm -rf /tmp/mosspit-approval-test-does-not-exist", "tool_call_id": "call_dc45233db50e4441881dd224", "seq": 0}
+
+id: 1
+data: {"event": "tool.completed", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.149751, "tool": "terminal", "duration": 0, "error": false, "tool_call_id": "call_dc45233db50e4441881dd224", "preview": "", "seq": 1}
+
+id: 2
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.7924845, "delta": "\n\nThe", "seq": 2}
+
+id: 3
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.793012, "delta": " command", "seq": 3}
+
+id: 4
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.793286, "delta": " ran", "seq": 4}
+
+id: 5
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.8240554, "delta": " successfully", "seq": 5}
+
+id: 6
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.8245778, "delta": " (", "seq": 6}
+
+id: 7
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.885092, "delta": "exit", "seq": 7}
+
+id: 8
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.8856306, "delta": " code", "seq": 8}
+
+id: 9
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.885899, "delta": " 0", "seq": 9}
+
+id: 10
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.8861606, "delta": ").", "seq": 10}
+
+id: 11
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.9170873, "delta": " It", "seq": 11}
+
+id: 12
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.9595675, "delta": " was", "seq": 12}
+
+id: 13
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.9601128, "delta": " flagged", "seq": 13}
+
+id: 14
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.960583, "delta": " by", "seq": 14}
+
+id: 15
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.960911, "delta": " the", "seq": 15}
+
+id: 16
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.9911213, "delta": " approval", "seq": 16}
+
+id: 17
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792395.9915652, "delta": " system", "seq": 17}
+
+id: 18
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.028498, "delta": " (\"", "seq": 18}
+
+id: 19
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.0842755, "delta": "delete", "seq": 19}
+
+id: 20
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.0849636, "delta": " in", "seq": 20}
+
+id: 21
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.0852542, "delta": " root", "seq": 21}
+
+id: 22
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.085455, "delta": " path", "seq": 22}
+
+id: 23
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.0856962, "delta": "\")", "seq": 23}
+
+id: 24
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.0858736, "delta": " but", "seq": 24}
+
+id: 25
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.1332743, "delta": " auto", "seq": 25}
+
+id: 26
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.133713, "delta": "-approved", "seq": 26}
+
+id: 27
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.1649685, "delta": ",", "seq": 27}
+
+id: 28
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.1656218, "delta": " and", "seq": 28}
+
+id: 29
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.1967309, "delta": " the", "seq": 29}
+
+id: 30
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.197192, "delta": " directory", "seq": 30}
+
+id: 31
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.2282674, "delta": " didn", "seq": 31}
+
+id: 32
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.2654226, "delta": "'t", "seq": 32}
+
+id: 33
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.265911, "delta": " exist", "seq": 33}
+
+id: 34
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.2663355, "delta": " anyway", "seq": 34}
+
+id: 35
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.2968125, "delta": " \u2014", "seq": 35}
+
+id: 36
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.2972705, "delta": " rm", "seq": 36}
+
+id: 37
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.3322191, "delta": " -", "seq": 37}
+
+id: 38
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.3327467, "delta": "rf", "seq": 38}
+
+id: 39
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.3636322, "delta": " silently", "seq": 39}
+
+id: 40
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.3639982, "delta": " succeeds", "seq": 40}
+
+id: 41
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.395099, "delta": " in", "seq": 41}
+
+id: 42
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.4465244, "delta": " that", "seq": 42}
+
+id: 43
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.4470196, "delta": " case", "seq": 43}
+
+id: 44
+data: {"event": "message.delta", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.4473143, "delta": ".", "seq": 44}
+
+id: 45
+data: {"event": "run.completed", "run_id": "run_faac719af641499ab7720646808b11fc", "timestamp": 1795792396.553315, "output": "The command ran successfully (exit code 0). It was flagged by the approval system (\"delete in root path\") but auto-approved, and the directory didn't exist anyway \u2014 rm -rf silently succeeds in that case.", "usage": {"input_tokens": 24444, "output_tokens": 142, "total_tokens": 24586}, "runtime": {"provider": "", "model": "", "route_source": "global"}, "completed": true, "partial": false, "interrupted": false, "seq": 45}

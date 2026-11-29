@@ -1,0 +1,10 @@
+: open
+
+id: 0
+data: {"event": "message.delta", "run_id": "run_a0d1ea4046b44a8c9c4ba6b584e80aeb", "timestamp": 1795792360.7962012, "delta": "ok", "seq": 0}
+
+id: 1
+data: {"event": "run.completed", "run_id": "run_a0d1ea4046b44a8c9c4ba6b584e80aeb", "timestamp": 1795792360.9391458, "output": "ok", "usage": {"input_tokens": 12122, "output_tokens": 14, "total_tokens": 12136}, "runtime": {"provider": "", "model": "", "route_source": "global"}, "completed": true, "partial": false, "interrupted": false, "seq": 1}
+
+: stream closed
+

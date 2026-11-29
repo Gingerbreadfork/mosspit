@@ -1,0 +1,22 @@
+: open
+
+id: 0
+data: {"event": "tool.started", "run_id": "run_88bd6fa22ab6418cbea06a2bedf92d15", "timestamp": 1795792385.325233, "tool": "terminal", "preview": "echo mosspit-test", "tool_call_id": "call_f657228559284218ace00032", "seq": 0}
+
+id: 1
+data: {"event": "tool.completed", "run_id": "run_88bd6fa22ab6418cbea06a2bedf92d15", "timestamp": 1795792385.4270158, "tool": "terminal", "duration": 0, "error": false, "tool_call_id": "call_f657228559284218ace00032", "preview": "", "seq": 1}
+
+id: 2
+data: {"event": "message.delta", "run_id": "run_88bd6fa22ab6418cbea06a2bedf92d15", "timestamp": 1795792386.4761386, "delta": "\n\nm", "seq": 2}
+
+id: 3
+data: {"event": "message.delta", "run_id": "run_88bd6fa22ab6418cbea06a2bedf92d15", "timestamp": 1795792386.4766827, "delta": "oss", "seq": 3}
+
+id: 4
+data: {"event": "message.delta", "run_id": "run_88bd6fa22ab6418cbea06a2bedf92d15", "timestamp": 1795792386.4769573, "delta": "pit", "seq": 4}
+
+id: 5
+data: {"event": "message.delta", "run_id": "run_88bd6fa22ab6418cbea06a2bedf92d15", "timestamp": 1795792386.4771523, "delta": "-test", "seq": 5}
+
+id: 6
+data: {"event": "run.completed", "run_id": "run_88bd6fa22ab6418cbea06a2bedf92d15", "timestamp": 1795792386.5756643, "output": "mosspit-test", "usage": {"input_tokens": 24390, "output_tokens": 130, "total_tokens": 24520}, "runtime": {"provider": "", "model": "", "route_source": "global"}, "completed": true, "partial": false, "interrupted": false, "seq": 6}

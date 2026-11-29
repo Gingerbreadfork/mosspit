@@ -1,0 +1,65 @@
+{
+ "object": "list",
+ "data": [
+  {
+   "name": "yuanbao",
+   "description": "Yuanbao (元宝) groups: @mention users, query info/members.",
+   "category": null
+  },
+  {
+   "name": "claude-code",
+   "description": "Delegate coding to Claude Code CLI (features, PRs).",
+   "category": "autonomous-ai-agents"
+  },
+  {
+   "name": "codex",
+   "description": "Delegate coding to OpenAI Codex CLI (features, PRs).",
+   "category": "autonomous-ai-agents"
+  },
+  {
+   "name": "hermes-agent",
+   "description": "Use, configure, theme, extend, and orchestrate Hermes Agent.",
+   "category": "autonomous-ai-agents"
+  },
+  {
+   "name": "github-auth",
+   "description": "GitHub auth setup: HTTPS tokens, SSH keys, gh CLI login.",
+   "category": "github"
+  },
+  {
+   "name": "github-code-review",
+   "description": "Review PRs: diffs, inline comments via gh or REST.",
+   "category": "github"
+  },
+  {
+   "name": "github-issues",
+   "description": "Create, triage, label, assign GitHub issues via gh or REST.",
+   "category": "github"
+  },
+  {
+   "name": "github-pr-workflow",
+   "description": "GitHub PR lifecycle: branch, commit, open, CI, merge.",
+   "category": "github"
+  },
+  {
+   "name": "github-repo-management",
+   "description": "Clone/create/fork repos; manage remotes, releases.",
+   "category": "github"
+  },
+  {
+   "name": "arxiv",
+   "description": "Search arXiv papers by keyword, author, category, or ID.",
+   "category": "research"
+  },
+  {
+   "name": "plan",
+   "description": "Plan mode: write an actionable markdown plan to .hermes/plans/, no execution. Bite-sized tasks, exact paths, complete code.",
+   "category": "software-development"
+  },
+  {
+   "name": "systematic-debugging",
+   "description": "4-phase root cause debugging: understand bugs before fixing.",
+   "category": "software-development"
+  }
+ ]
+}

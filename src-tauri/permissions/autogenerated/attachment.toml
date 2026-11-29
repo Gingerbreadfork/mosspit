@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-attachment"
+description = "Enables the attachment command without any pre-configured scope."
+commands.allow = ["attachment"]
+
+[[permission]]
+identifier = "deny-attachment"
+description = "Denies the attachment command without any pre-configured scope."
+commands.deny = ["attachment"]

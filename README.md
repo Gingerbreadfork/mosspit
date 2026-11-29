@@ -1,0 +1,179 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.svg">
+  <img alt="Mosspit, and six of its bots, each a small moss ball with a face: one waiting on you, one thinking, one running a tool, one stuck, one done and one resting." src="docs/readme/hero-light.svg">
+</picture>
+
+A desktop app for keeping several AI bots and talking to each of them, on your own Hermes Agent server or any server that speaks the OpenAI chat API.
+
+Each bot is a small moss ball, and its face shows what it is doing. A bot waiting on you wears a ring. One that is thinking bobs under a few bubbles, one running a tool gets on with it, one that is stuck frowns, one that is done smiles, and one at rest sleeps. A glance at the list tells you which bot needs you.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/main-window-dark.webp">
+  <img alt="The main window. Reed, a bot that fixes flaky tests, is waiting for permission to push a branch. The list on the left shows the other bots working, stuck and resting." src="docs/screenshots/main-window-light.webp">
+</picture>
+
+## What it does
+
+### It asks before it acts
+
+You watch a Hermes agent's tool calls as they happen. When it wants to run a command that needs your say, the bot waits on you and shows the exact command. Allow it once, always allow it, or deny it, with the buttons or with Y, Shift+Y and N.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/asks-dark.svg">
+  <img alt="A request card from Reed: Reed wants to push fix/reconnect to origin, with the command git push -u origin fix/reconnect and the buttons Allow once, Always allow and Deny. Allow once is pressed, the push runs and finishes with a tick, and Reed goes from waiting on you to running a tool to done." src="docs/readme/asks-light.svg">
+</picture>
+
+### It works while you are away
+
+Mosspit can send a bot a message on a schedule: every day, on weekdays, every few hours, or once. Each run starts its own conversation, and the schedule says when it last ran and when it runs next.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/away-dark.svg">
+  <img alt="A schedule called Morning build check that messages Reed on weekdays at 9:00 AM. Through a week Reed runs each weekday morning and is done, the weekend has no run, and the line reads: Ran today at 9:00 AM. Next run on Monday at 9:00 AM." src="docs/readme/away-light.svg">
+</picture>
+
+### You can talk to it while it works
+
+Send a message while a bot is working. A Hermes bot reads it after its current step. A bot on any other backend gets it once its reply is done.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/talk-dark.svg">
+  <img alt="While Reed runs the tests, a message to leave the retry timings alone is held under the conversation with the words: Reed reads this after its current step. The tests pass, Reed takes the message up and replies." src="docs/readme/talk-light.svg">
+</picture>
+
+It also lets you:
+
+- Give each bot a role and instructions, try them out before you save, or let a short interview draft them.
+- Attach images and text files by picking, pasting or dragging them in.
+- Read the conversations a Hermes server holds from its other apps, such as Telegram or Slack, and continue any of them in Mosspit.
+- Get a desktop notification when a bot finishes, gets stuck or needs you.
+
+## Status
+
+Version 0.1.0, the first release. It runs on Linux only, on x86_64. Android comes next, then Windows and macOS.
+
+## Install
+
+Each [release](https://github.com/Gingerbreadfork/mosspit/releases) carries three packages. Download the one for your system and install it.
+
+Debian, Ubuntu and their relatives:
+
+```sh
+sudo apt install ./Mosspit_0.1.0_amd64.deb
+```
+
+Fedora and its relatives:
+
+```sh
+sudo dnf install ./Mosspit-0.1.0-1.x86_64.rpm
+```
+
+Any other distribution, as an AppImage:
+
+```sh
+chmod +x Mosspit_0.1.0_amd64.AppImage
+./Mosspit_0.1.0_amd64.AppImage
+```
+
+Mosspit needs WebKitGTK 4.1 and GTK 3. The deb and rpm install them for you, and the AppImage carries its own. It keeps API keys in your desktop's key store, so it needs one that speaks the Secret Service API, such as GNOME Keyring. Notifications use your desktop's notification service.
+
+All three packages update themselves. Mosspit looks for a new release on GitHub when it starts and every six hours. It sends nothing about you or your bots, though GitHub sees your IP address as it would for any download. A new version is offered in the status bar and in Settings, and a package whose signature does not match is refused. You can turn the check off in Settings.
+
+## First steps
+
+### Connect a backend
+
+Open **Backends** at the bottom right, or **Connect a backend** in an empty window. Choose the kind, give it a name, and fill in its address and API key. **Test** checks the connection before you save.
+
+**Hermes Agent.** Hermes's API server is off until you switch it on. On the machine that runs Hermes, set:
+
+```sh
+API_SERVER_ENABLED=true
+API_SERVER_KEY=a-key-of-at-least-16-characters
+# Only to reach it from another device, this machine's address:
+API_SERVER_HOST=192.168.1.20
+```
+
+Then start Hermes again. In Mosspit the address is that machine and the API server's port, such as `http://192.168.1.20:8642`, and the API key is the `API_SERVER_KEY` you set.
+
+**Any server that speaks the OpenAI chat API.** The address ends in `/v1`, such as `http://host:port/v1`. Add an API key if the server asks for one. You choose the model when you make a bot, from the list the server gives.
+
+An address that starts with `http://` and is not on your own computer is marked "not encrypted", because anyone on that network can read the key.
+
+### Make a bot and say hello
+
+Press **New** or Ctrl+N. Give the bot a name and a role, choose its backend, and choose a model or, on Hermes, which of the server's bots it runs as. Instructions are optional: write your own, start from an example, or press **Draft with an interview**. **Try it** on the right is a scratch conversation that uses what you have written, and nothing in it is saved.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/bot-editor-dark.webp">
+  <img alt="Editing Reed: its name, role, Hermes bot and instructions on the left, and a pane to try them on the right with questions to start from." src="docs/screenshots/bot-editor-light.webp">
+</picture>
+
+Press **Create**, type in the message box at the bottom and press Enter.
+
+### Look at what Hermes already has
+
+A Hermes backend gets its own section in the list on the left. It holds the server's own conversations, from wherever they started. Open one to read it, and press **Continue in Mosspit** to carry on with a copy here. The original stays where it is.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hermes-conversations-dark.webp">
+  <img alt="A Hermes server's conversation from Slack, opened in Mosspit, with the tools the server's agent can use listed on the right." src="docs/screenshots/hermes-conversations-light.webp">
+</picture>
+
+### Set up a schedule
+
+In **Schedules**, press **New**, choose a bot and write the message it should be sent. Each run starts its own conversation, and the inspector lists every run. Schedules run while Mosspit is running, so turn on **Keep Mosspit running when its window is closed** and **Start Mosspit when I log in** in Settings if you want them to run unattended.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/schedules-dark.webp">
+  <img alt="A schedule that asks Reed about last night's build every weekday at 9:00 AM, with its past runs on the right." src="docs/screenshots/schedules-light.webp">
+</picture>
+
+## What stays on your computer
+
+- Conversations, attachments, bots, schedules and settings are kept in a SQLite database at `~/.local/share/app.mosspit.client/mosspit.db`.
+- API keys are kept in your desktop's key store, never in the database. Every call to a backend is made from the app's Rust core, so keys never reach the window that draws the interface.
+- A Hermes server keeps its own copy of every conversation held on it. An OpenAI-compatible server is sent the whole conversation each turn and Mosspit keeps it.
+- Mosspit talks only to the backends you connect, and to GitHub to check for updates. There is no telemetry.
+- Each message a bot is sent carries its name, role and instructions, and a note from its backend saying it is running in Mosspit, what Mosspit shows and today's date. To read, change or switch off that note, open **Backends** and press **What bots are told**.
+- The log at `~/.local/share/app.mosspit.client/logs/mosspit.log` records only ids, counts, status codes and fixed words, never what you, a bot or a server wrote.
+
+## Not there yet
+
+- Linux on x86_64 only, and English only.
+- Attachments are PNG and JPEG images and text files of up to 200 KB. There are no PDFs or other documents. Other image types are turned into PNG or JPEG first.
+- There is no search. **Find** narrows the list by bot name, role and conversation title, not by what was said.
+- No way to export a conversation.
+- Bots on an OpenAI-compatible server only chat: they have no tools and never ask for approval. A message sent while one is replying waits until it finishes, and **Stop** closes the connection without telling the server.
+- A reply cannot show pictures. An image in a reply appears as a link, and HTML and maths notation appear as plain text.
+- Mosspit cannot fetch files from the machine Hermes runs on. A bot has to give a path or put the contents in its reply.
+- Schedules run only while Mosspit is running. A missed run can start when Mosspit next opens, or be skipped.
+- Hermes's own cron jobs and their results are not shown, and the MCP servers set up on Hermes are not listed.
+
+## Keys
+
+| Keys | Does |
+| --- | --- |
+| Ctrl+N | New bot |
+| Ctrl+Shift+N | New conversation with the bot on screen |
+| Ctrl+K | Find a bot |
+| Enter | Send. Shift+Enter starts a new line |
+| Up | Edit your last message, from an empty message box |
+| Ctrl+O | Attach files |
+| Ctrl+Shift+S | Stop the bot |
+| Y, Shift+Y, N | Allow once, always allow, or deny a request. Esc leaves the message box first |
+| Ctrl+Shift+C | Copy the bot's last reply |
+| Ctrl+I | Show or hide the inspector |
+| Ctrl+Q | Quit Mosspit |
+
+## When something goes wrong
+
+Open **Settings** at the bottom right and go to **Problems**. **Copy details** puts a report of your Mosspit version, your system and the end of the log on the clipboard, without your messages, files, keys or server addresses. **Open the log folder** shows the log itself, and **Report a problem** opens a new issue on GitHub, where you can paste the details.
+
+## Building it yourself
+
+See [docs/DEVELOPING.md](docs/DEVELOPING.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

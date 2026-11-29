@@ -1,0 +1,82 @@
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+	margin: 0;
+}
+
+html,
+body {
+	height: 100%;
+}
+
+body {
+	background: var(--surface);
+	color: var(--ink);
+	font: 400 var(--text) / var(--line) var(--font-sans);
+	font-variant-numeric: tabular-nums;
+	-webkit-font-smoothing: antialiased;
+	overflow: hidden;
+}
+
+:lang(ja) {
+	font-family: var(--font-ja);
+}
+
+code,
+kbd,
+pre,
+.mono {
+	font-family: var(--font-mono);
+	font-size: var(--code);
+}
+
+/* Key hints are quiet text in the interface font, so they never nest a shape inside a button or field. */
+kbd {
+	font-family: var(--font-sans);
+	font-size: var(--text-s);
+	font-weight: 400;
+	color: color-mix(in srgb, currentColor var(--hint), transparent);
+	white-space: nowrap;
+}
+
+button {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 0;
+	cursor: pointer;
+}
+
+button:disabled {
+	cursor: default;
+	opacity: 0.5;
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+:focus-visible {
+	outline: 2px solid var(--live);
+	outline-offset: 2px;
+}
+
+/* Nothing moves while the window cannot be seen. */
+.window-hidden *,
+.window-hidden *::before,
+.window-hidden *::after {
+	animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	* {
+		animation: none !important;
+		transition: none !important;
+	}
+}

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mosspit
+Comment=A client for AI agents
+Exec=mosspit
+Icon=mosspit
+Terminal=false
+Categories=Network;Chat;
+Keywords=AI;agent;assistant;chat;bot;LLM;Hermes;
+StartupNotify=true
+StartupWMClass=mosspit

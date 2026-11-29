@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hermes-continue"
+description = "Enables the hermes_continue command without any pre-configured scope."
+commands.allow = ["hermes_continue"]
+
+[[permission]]
+identifier = "deny-hermes-continue"
+description = "Denies the hermes_continue command without any pre-configured scope."
+commands.deny = ["hermes_continue"]
