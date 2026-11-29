@@ -77,13 +77,13 @@ chmod +x Mosspit_0.1.1_amd64.AppImage
 
 Mosspit needs WebKitGTK 4.1 and GTK 3. The deb and rpm install them for you, and the AppImage carries its own. It keeps API keys in your desktop's key store, so it needs one that speaks the Secret Service API, such as GNOME Keyring. Notifications use your desktop's notification service.
 
-All three packages update themselves. Mosspit looks for a new release on GitHub when it starts and every six hours. It sends nothing about you or your bots, though GitHub sees your IP address as it would for any download. A new version is offered in the status bar and in Settings, and a package whose signature does not match is refused. You can turn the check off in Settings.
+All three packages update themselves. Mosspit looks for a new release on GitHub when it starts and every six hours. It sends nothing about you or your bots, though GitHub sees your IP address as it would for any download. A new version is offered at the foot of the bot list and in Settings, and a package whose signature does not match is refused. You can turn the check off in Settings.
 
 ## First steps
 
 ### Connect a backend
 
-Open **Backends** at the bottom right, or **Connect a backend** in an empty window. Choose the kind, give it a name, and fill in its address and API key. **Test** checks the connection before you save.
+Open **Backends** at the foot of the bot list, or **Connect a backend** in an empty window. Choose the kind, give it a name, and fill in its address and API key. **Test** checks the connection before you save.
 
 **Hermes Agent.** Hermes's API server is off until you switch it on. On the machine that runs Hermes, set:
 
@@ -191,7 +191,7 @@ In **Schedules**, press **New**, choose a bot and write the message it should be
 
 ## When something goes wrong
 
-Open **Settings** at the bottom right and go to **Problems**. **Copy details** puts a report of your Mosspit version, your system and the end of the log on the clipboard, without your messages, files, keys or server addresses. **Open the log folder** shows the log itself, and **Report a problem** opens a new issue on GitHub, where you can paste the details.
+Open **Settings** at the foot of the bot list and go to **Problems**. **Copy details** puts a report of your Mosspit version, your system and the end of the log on the clipboard, without your messages, files, keys or server addresses. **Open the log folder** shows the log itself, and **Report a problem** opens a new issue on GitHub, where you can paste the details.
 
 ## Building it yourself
 

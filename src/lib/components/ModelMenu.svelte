@@ -3,13 +3,15 @@
 	import { app, loadAgentOptions, loadClaudeModels, loadCodexModels, loadModels, moveBot } from '$lib/app.svelte';
 	import { defaultLabel } from '$lib/agents';
 	import { asModels } from '$lib/claude';
+	import { isUnencrypted } from '$lib/core/address';
 	import type { AgentOption, BotView, CommandError } from '$lib/core/index';
 	import { chipLabel, startingModel, withModel, withOwn, type ModelChoice } from '$lib/model-menu';
+	import { askNames, learnNames, modelName } from '$lib/model-names.svelte';
 
 	interface Props {
 		bot: BotView;
-		/** Opens the bot's editor, for everything the menu leaves out. */
-		onedit: () => void;
+		/** Opens the bot's editor, for everything the menu leaves out. Without it the chip only says where the bot runs. */
+		onedit?: () => void;
 	}
 
 	let { bot, onedit }: Props = $props();
@@ -30,6 +32,12 @@
 	let more = $state<HTMLButtonElement>();
 
 	const backend = $derived(app.backends.find((b) => b.id === backendId));
+	const home = $derived(app.backends.find((b) => b.id === bot.backend));
+	const label = $derived(chipLabel(bot, home?.kind, modelName(home, bot.model)));
+	const plain = $derived(home !== undefined && isUnencrypted(home.base_url));
+	const plainChoice = $derived(backend !== undefined && isUnencrypted(backend.base_url));
+
+	$effect(() => askNames(home));
 	const kind = $derived(backend?.kind);
 	const fixed = $derived(bot.unmovable !== null);
 	const changed = $derived(backendId !== bot.backend || (model || null) !== (bot.model ?? null));
@@ -74,6 +82,7 @@
 			} else list = (await loadModels(wanted)).map((m) => ({ value: m, name: m }));
 			if (wanted !== backendId) return;
 			option = found;
+			learnNames(wanted, list);
 			model = startingModel(k, list, bot, wanted);
 			choices = withOwn(list, model);
 		} catch (e) {
@@ -101,7 +110,7 @@
 
 	function edit() {
 		close(false);
-		onedit();
+		onedit?.();
 	}
 
 	function onkeydown(event: KeyboardEvent) {
@@ -121,18 +130,25 @@
 <!-- Esc closes the menu from the chip or from anything in it. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="wrap" bind:this={wrap} {onkeydown}>
-	<button
-		type="button"
-		class="chip"
-		bind:this={chip}
-		aria-expanded={open}
-		aria-controls="{id}-menu"
-		title="Change the backend or model"
-		aria-label="{chipLabel(bot)}. Change the backend or model"
-		onclick={toggle}
-	>
-		{chipLabel(bot)}
-	</button>
+	{#if onedit}
+		<button
+			type="button"
+			class="chip"
+			bind:this={chip}
+			aria-expanded={open}
+			aria-controls="{id}-menu"
+			title="Change the backend or model"
+			aria-label="Runs on {label}{plain ? ', not encrypted' : ''}. Change the backend or model"
+			onclick={toggle}
+		>
+			{label}
+		</button>
+	{:else}
+		<span class="chip still">{label}</span>
+	{/if}
+	{#if plain}
+		<span class="plain">not encrypted</span>
+	{/if}
 	{#if open}
 		<div class="menu" id="{id}-menu" role="dialog" aria-label="Backend and model">
 			<label class="field">
@@ -143,6 +159,9 @@
 					{/each}
 				</select>
 			</label>
+			{#if plainChoice}
+				<p class="note">This backend is not encrypted. Anyone on that network can read what is sent.</p>
+			{/if}
 			{#if kind === 'hermes'}
 				<p class="note">Hermes chooses its own model.</p>
 			{:else}
@@ -184,7 +203,10 @@
 <style>
 	.wrap {
 		position: relative;
-		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
 	}
 
 	.chip {
@@ -194,9 +216,23 @@
 		color: inherit;
 		font-size: inherit;
 		white-space: nowrap;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
-	.chip:hover,
+	.chip.still {
+		border-color: transparent;
+		padding-inline: 0;
+	}
+
+	.plain {
+		flex: none;
+		color: var(--waiting);
+		white-space: nowrap;
+	}
+
+	button.chip:hover,
 	.chip[aria-expanded='true'] {
 		border-color: var(--control);
 		color: var(--ink);

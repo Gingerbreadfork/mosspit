@@ -8,9 +8,18 @@ export interface ModelChoice {
 	name: string;
 }
 
-/** What the chip says: the bot's model, or its backend when it has none. */
-export function chipLabel(bot: Pick<BotView, 'model' | 'backend_label'>): string {
-	return bot.model || bot.backend_label;
+/**
+ * Where a bot runs, as the chip says it: its model by name on its backend, or the backend alone
+ * when the backend chooses the model.
+ */
+export function chipLabel(
+	bot: Pick<BotView, 'model' | 'backend_label'>,
+	kind?: BackendKind,
+	name?: string
+): string {
+	const model = kind === 'hermes' || (kind === 'claude_code' && bot.model === 'default') ? null : bot.model;
+	if (!model) return bot.backend_label;
+	return bot.backend_label ? `${name || model} on ${bot.backend_label}` : name || model;
 }
 
 /**

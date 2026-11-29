@@ -132,7 +132,7 @@ pub fn rows(engine: &Engine) -> Result<Vec<BotView>, EngineError> {
     Ok(rows)
 }
 
-/// The names of the rows in the middle of a turn, split as the status bar counts them.
+/// The names of the rows in the middle of a turn, split by what they are doing.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct MidTurn<'a> {
     pub working: Vec<&'a str>,
@@ -154,7 +154,7 @@ pub fn mid_turn(rows: &[BotView]) -> MidTurn<'_> {
 }
 
 /// The question to ask before quitting, or none when no turn is under way. It names one bot,
-/// and otherwise counts them in the status bar's words.
+/// and otherwise counts them.
 pub fn quit_question(mid: &MidTurn) -> Option<String> {
     let sentence = match (mid.working.as_slice(), mid.waiting.as_slice()) {
         ([], []) => return None,

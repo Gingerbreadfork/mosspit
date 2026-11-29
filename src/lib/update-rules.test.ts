@@ -3,7 +3,6 @@ import type { RunState } from './core/index';
 import {
 	CHECK_EVERY,
 	afterFailedCheck,
-	barLabel,
 	busyCount,
 	busyWarning,
 	canCheck,
@@ -15,6 +14,7 @@ import {
 	shouldAnnounce,
 	statusSentence,
 	unresumable,
+	updateLine,
 	when,
 	type UpdateState
 } from './update-rules';
@@ -178,17 +178,23 @@ describe('statusSentence', () => {
 	});
 });
 
-describe('barLabel', () => {
-	it('shows the update button only when there is something to say', () => {
-		expect(barLabel({ kind: 'idle' }, 0)).toBe(null);
-		expect(barLabel({ kind: 'checking' }, 0)).toBe(null);
-		expect(barLabel({ kind: 'current', checkedAt: NOW }, 0)).toBe(null);
-		expect(barLabel({ kind: 'failed', message: 'x', version: null }, 0)).toBe(null);
-		expect(barLabel({ kind: 'available', version: '0.2.0', note: '' }, 0)).toBe('Update to 0.2.0');
-		expect(barLabel({ kind: 'failed', message: 'x', version: '0.2.0' }, 0)).toBe('Update to 0.2.0');
-		expect(barLabel({ kind: 'downloading', version: '0.2.0', fraction: 0.42 }, 0)).toBe('Updating 42%');
-		expect(barLabel({ kind: 'ready', version: '0.2.0' }, 2)).toBe('Update ready, waiting for 2 bots');
-		expect(barLabel({ kind: 'ready', version: '0.2.0' }, 1)).toBe('Update ready, waiting for 1 bot');
-		expect(barLabel({ kind: 'installing', version: '0.2.0' }, 0)).toBe('Installing update');
+describe('updateLine', () => {
+	it('shows the update line only when there is something to say', () => {
+		expect(updateLine({ kind: 'idle' }, 0)).toBe(null);
+		expect(updateLine({ kind: 'checking' }, 0)).toBe(null);
+		expect(updateLine({ kind: 'current', checkedAt: NOW }, 0)).toBe(null);
+		expect(updateLine({ kind: 'failed', message: 'x', version: null }, 0)).toBe(null);
+	});
+
+	it('offers a button only when there is an update to start', () => {
+		expect(updateLine({ kind: 'available', version: '0.2.0', note: '' }, 0)).toEqual({ text: 'Version 0.2.0 is available', action: 'Update' });
+		expect(updateLine({ kind: 'failed', message: 'x', version: '0.2.0' }, 0)).toEqual({
+			text: 'Version 0.2.0 could not be installed',
+			action: 'Try again'
+		});
+		expect(updateLine({ kind: 'downloading', version: '0.2.0', fraction: 0.42 }, 0)).toEqual({ text: 'Updating 42%', action: null });
+		expect(updateLine({ kind: 'ready', version: '0.2.0' }, 2)).toEqual({ text: 'Update ready, waiting for 2 bots', action: null });
+		expect(updateLine({ kind: 'ready', version: '0.2.0' }, 1)).toEqual({ text: 'Update ready, waiting for 1 bot', action: null });
+		expect(updateLine({ kind: 'installing', version: '0.2.0' }, 0)).toEqual({ text: 'Installing update', action: null });
 	});
 });

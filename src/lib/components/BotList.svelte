@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { app } from '$lib/app.svelte';
 	import { fact } from '$lib/core/fact';
 	import type { BotView, ScheduleView } from '$lib/core/index';
@@ -28,9 +29,25 @@
 		scheduleId: string | null;
 		onselectschedule: (id: string) => void;
 		onnewschedule: () => void;
+		/** Opens every request waiting on the person. */
+		oninbox: () => void;
+		/** What stays at the foot of the rail while the list scrolls. */
+		foot: Snippet;
 	}
 
-	let { bots, selectedId, onselect, oncompose, onnew, schedules, scheduleId, onselectschedule, onnewschedule }: Props = $props();
+	let {
+		bots,
+		selectedId,
+		onselect,
+		oncompose,
+		onnew,
+		schedules,
+		scheduleId,
+		onselectschedule,
+		onnewschedule,
+		oninbox,
+		foot
+	}: Props = $props();
 
 	let filter = $state('');
 	let schedulesOpen = $state(storedSchedulesOpen());
@@ -42,11 +59,13 @@
 		return q ? bots.filter((b) => `${b.name} ${b.role} ${b.title}`.toLowerCase().includes(q)) : bots;
 	});
 
+	// Requests can wait in sections and schedules too, so their heading shows while any request waits.
 	const groups = $derived(
 		GROUPS.map((g) => ({
 			label: g.label,
+			waiting: g.label === GROUPS[0].label,
 			bots: visible.filter((b) => inGroup(g.states, b.state))
-		})).filter((g) => g.bots.length > 0)
+		})).filter((g) => g.bots.length > 0 || (g.waiting && !filter.trim() && app.pending.length > 0))
 	);
 
 	// One line stands for the whole rail when a search finds nothing anywhere it looks.
@@ -167,92 +186,118 @@
 	}
 </script>
 
-<nav class="rail" aria-label="Bots" {onpointermove} onpointerleave={leave} onscroll={remeasure}>
-	<div class="top">
-		<label class="field">
-			<span class="visually-hidden">Find</span>
-			<input bind:this={filterInput} bind:value={filter} placeholder="Find" onkeydown={onfilterkeydown} />
-			<kbd>Ctrl+K</kbd>
-		</label>
-		<button class="new" type="button" onclick={onnew}>New <kbd>Ctrl+N</kbd></button>
-	</div>
+<nav class="rail" aria-label="Bots" {onpointermove} onpointerleave={leave}>
+	<div class="list" onscroll={remeasure}>
+		<div class="top">
+			<label class="field">
+				<span class="visually-hidden">Find</span>
+				<input bind:this={filterInput} bind:value={filter} placeholder="Find" onkeydown={onfilterkeydown} />
+				<kbd>Ctrl+K</kbd>
+			</label>
+			<button class="new" type="button" onclick={onnew}>New <kbd>Ctrl+N</kbd></button>
+		</div>
 
-	{#each groups as group (group.label)}
-		<section aria-label={group.label}>
-			<h2><span>{group.label}</span><span>{group.bots.length}</span></h2>
-			<ul>
-				{#each group.bots as bot (bot.id)}
-					{@const f = fact(bot, app.now)}
-					{@const mood = moodOf(bot, bot.id in alive.cheers)}
-					<li>
+		{#each groups as group (group.label)}
+			<section aria-label={group.label}>
+				<h2>
+					{#if group.waiting && app.pending.length > 0}
 						<button
-							bind:this={rows[bot.id]}
 							type="button"
-							class="row"
-							class:selected={bot.id === selectedId}
-							tabindex={bot.id === tabStop ? 0 : -1}
-							aria-current={bot.id === selectedId ? 'true' : undefined}
-							onclick={() => {
-								// A newly chosen bot hops when the choice lands; the chosen one hops now.
-								if (motion.choice === 'steps' || bot.id === selectedId) hop(bot.id);
-								onselect(bot.id);
-							}}
-							onkeydown={(e) => onrowkeydown(e, bot.id)}
-							onpointerenter={(e) => {
-								if (e.pointerType !== 'touch') hover(bot.id);
-							}}
-							onpointerleave={() => hover(null)}
+							class="inbox"
+							title="Show every request waiting on you"
+							aria-label={app.pending.length === 1
+								? 'Show the request waiting on you'
+								: `Show all ${app.pending.length} requests waiting on you`}
+							onclick={oninbox}>{group.label}</button
 						>
-							<span
-								class="face"
-								class:hop={bot.id === hopping}
-								onanimationend={(e) => {
-									// The face's own parts animate too; only the hop's end counts.
-									if (e.target === e.currentTarget && hopping === bot.id) hopping = null;
+					{:else}
+						<span>{group.label}</span>
+					{/if}
+					{#if group.bots.length > 0}<span>{group.bots.length}</span>{/if}
+				</h2>
+				<ul>
+					{#each group.bots as bot (bot.id)}
+						{@const f = fact(bot, app.now)}
+						{@const mood = moodOf(bot, bot.id in alive.cheers)}
+						<li>
+							<button
+								bind:this={rows[bot.id]}
+								type="button"
+								class="row"
+								class:selected={bot.id === selectedId}
+								tabindex={bot.id === tabStop ? 0 : -1}
+								aria-current={bot.id === selectedId ? 'true' : undefined}
+								onclick={() => {
+									// A newly chosen bot hops when the choice lands; the chosen one hops now.
+									if (motion.choice === 'steps' || bot.id === selectedId) hop(bot.id);
+									onselect(bot.id);
 								}}
+								onkeydown={(e) => onrowkeydown(e, bot.id)}
+								onpointerenter={(e) => {
+									if (e.pointerType !== 'touch') hover(bot.id);
+								}}
+								onpointerleave={() => hover(null)}
 							>
-								<Critter
-									name={bot.look}
-									{mood}
-									size={faces().list}
-									bot={bot.id}
-									lively
-								/>
-							</span>
-							<span class="name">{bot.name}</span>
-							<span class="fact {f.tone}"
-								><span class="word">{f.text}</span>{#if f.time}<span class="time">{f.time}</span>{/if}</span
-							>
-							<span class="task">{bot.role || bot.title || 'No messages yet'}</span>
-						</button>
-					</li>
-				{/each}
-			</ul>
-		</section>
-	{/each}
-	{#if nothingMatches}
-		<p class="none">Nothing matches "{filter.trim()}".</p>
-	{/if}
+								<span
+									class="face"
+									class:hop={bot.id === hopping}
+									onanimationend={(e) => {
+										// The face's own parts animate too; only the hop's end counts.
+										if (e.target === e.currentTarget && hopping === bot.id) hopping = null;
+									}}
+								>
+									<Critter
+										name={bot.look}
+										{mood}
+										size={faces().list}
+										bot={bot.id}
+										lively
+									/>
+								</span>
+								<span class="name">{bot.name}</span>
+								<span class="fact {f.tone}"
+									><span class="word">{f.text}</span>{#if f.time}<span class="time">{f.time}</span>{/if}</span
+								>
+								<span class="task">{bot.role || bot.title || 'No messages yet'}</span>
+							</button>
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/each}
+		{#if nothingMatches}
+			<p class="none">Nothing matches "{filter.trim()}".</p>
+		{/if}
 
-	<SchedulesSection
-		bind:open={schedulesOpen}
-		{schedules}
-		{filter}
-		selectedId={scheduleId}
-		onselect={onselectschedule}
-		onnew={onnewschedule}
-	/>
+		<SchedulesSection
+			bind:open={schedulesOpen}
+			{schedules}
+			{filter}
+			selectedId={scheduleId}
+			onselect={onselectschedule}
+			onnew={onnewschedule}
+		/>
 
-	{#each app.hermes as section (section.backend)}
-		<HermesSection {section} {filter} {selectedId} {onselect} />
-	{/each}
+		{#each app.hermes as section (section.backend)}
+			<HermesSection {section} {filter} {selectedId} {onselect} />
+		{/each}
+	</div>
+	{@render foot()}
 </nav>
 
 <style>
 	/* The edge is an inset shadow so the selected row's background can cover it. */
 	.rail {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
 		background: var(--panel);
 		box-shadow: inset -1px 0 var(--rule);
+	}
+
+	.list {
+		flex: 1;
+		min-height: 0;
 		padding: 10px 0 10px 8px;
 		overflow-y: auto;
 		overflow-x: hidden;
@@ -317,6 +362,21 @@
 		font-weight: 400;
 		color: var(--faint);
 		padding: 10px 8px 3px;
+	}
+
+	/* Pressing the heading opens the dialog of the same name, so it reads as a link. */
+	.inbox {
+		padding: 0;
+		font-size: inherit;
+		text-align: left;
+		text-decoration: underline;
+		text-decoration-color: var(--control);
+		text-underline-offset: 2px;
+	}
+
+	.inbox:hover {
+		color: var(--ink);
+		text-decoration-color: currentColor;
 	}
 
 	ul {

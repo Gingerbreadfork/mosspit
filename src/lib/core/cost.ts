@@ -49,7 +49,7 @@ export function spendText(prefix: string, spend: SpendView): string {
 	return `${prefix} ${spend.known_text}${unknown}`;
 }
 
-/** The day's spend for the status bar: the amount first, then any turns with no price. */
+/** The day's spend at the foot of the rail: the amount first, then any turns with no price. */
 export function todaySpend(spend: SpendView): { amount: string; unpriced: string } {
 	const n = spend.unknown_turns;
 	return {

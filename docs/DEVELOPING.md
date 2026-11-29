@@ -107,7 +107,7 @@ When Android work starts, set `ANDROID_HOME` and `NDK_HOME`, then run `pnpm taur
 
 ## Updates
 
-The deb, rpm and AppImage builds update themselves. When Mosspit starts and every six hours, it fetches `latest.json` from the newest release on GitHub. Like any web request it shows GitHub your IP address, but it sends nothing about you or your bots. A new version is offered in the status bar and in Settings, which opens from the bottom right.
+The deb, rpm and AppImage builds update themselves. When Mosspit starts and every six hours, it fetches `latest.json` from the newest release on GitHub. Like any web request it shows GitHub your IP address, but it sends nothing about you or your bots. A new version is offered at the foot of the bot list and in Settings.
 
 Installing restarts Mosspit. A bot on Hermes picks its run back up afterwards. A bot on a plain chat backend would lose the turn it is in, so Mosspit says how many would first, and can wait until they finish. With "Install updates automatically" on, it downloads the update at once and restarts when no bot would lose its turn. Every package is signed, and the app refuses one whose signature does not match.
 
@@ -166,7 +166,7 @@ src-tauri/           the Tauri shell: commands, the dialog that allows a typed p
 src/
   lib/core/          the typed API to the core, generated types, and a demo core for browsers
   lib/app.svelte.ts  the UI's live state
-  lib/components/    bot list, Hermes and Schedules sections, thread, request dock, dialogs, inspector, status bar
+  lib/components/    bot list, Hermes and Schedules sections, thread, request dock, dialogs, inspector, rail foot
   lib/attach/        attaching images and files: reading them, the tray, the viewer
   lib/markdown/      renders a bot's reply as Markdown, with highlighted code
   lib/critter/       moss ball drawing and its Svelte component

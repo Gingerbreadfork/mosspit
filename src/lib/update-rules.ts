@@ -131,19 +131,22 @@ export function statusSentence(state: UpdateState, now: number, lastCheckedAt: n
 	}
 }
 
-/** The status bar's update button, or null when there is nothing to show. */
-export function barLabel(state: UpdateState, busy: number): string | null {
+/**
+ * The update line at the foot of the rail: what it says, and the button that starts the update
+ * when there is one to start. Null when there is nothing to show.
+ */
+export function updateLine(state: UpdateState, busy: number): { text: string; action: string | null } | null {
 	switch (state.kind) {
 		case 'available':
-			return `Update to ${state.version}`;
+			return { text: `Version ${state.version} is available`, action: 'Update' };
 		case 'downloading':
-			return `Updating ${percent(state.fraction)}%`;
+			return { text: `Updating ${percent(state.fraction)}%`, action: null };
 		case 'ready':
-			return `Update ready, waiting for ${botCount(busy)}`;
+			return { text: `Update ready, waiting for ${botCount(busy)}`, action: null };
 		case 'installing':
-			return 'Installing update';
+			return { text: 'Installing update', action: null };
 		case 'failed':
-			return state.version === null ? null : `Update to ${state.version}`;
+			return state.version === null ? null : { text: `Version ${state.version} could not be installed`, action: 'Try again' };
 		default:
 			return null;
 	}

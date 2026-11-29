@@ -625,11 +625,7 @@
 					bind:this={picker}
 					onchange={onpicked}
 				/>
-				{#if kind === 'bot'}
-					<ModelMenu {bot} {onedit} />
-				{:else if bot.model}
-					<span class="chip">{bot.model}</span>
-				{/if}
+				<ModelMenu {bot} onedit={kind === 'bot' ? onedit : undefined} />
 				<span class="hint">{hint}</span>
 				<button type="button" class="tool stop" disabled={!canStop} onclick={onstop}>Stop <kbd>Ctrl+Shift+S</kbd></button>
 			</div>
@@ -935,17 +931,11 @@
 		font-size: var(--text-s);
 	}
 
-	.chip {
-		flex: none;
-		border: 1px solid var(--rule);
-		border-radius: var(--radius-s);
-		padding: 0 7px;
-		white-space: nowrap;
-	}
-
+	/* The hint gives way before the chip that says where the bot runs. */
 	.hint {
+		flex: 1 1 0;
 		min-width: 0;
-		margin-left: auto;
+		text-align: right;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;

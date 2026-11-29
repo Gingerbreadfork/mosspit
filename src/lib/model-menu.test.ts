@@ -8,9 +8,13 @@ const choices = [
 ];
 
 describe('the model menu', () => {
-	it('shows the model on the chip, or the backend when there is none', () => {
-		expect(chipLabel({ model: 'haiku', backend_label: 'Claude Code' })).toBe('haiku');
-		expect(chipLabel({ model: null, backend_label: 'Home Hermes' })).toBe('Home Hermes');
+	it('says where the bot runs: the model by name on its backend, or the backend alone', () => {
+		expect(chipLabel({ model: 'haiku', backend_label: 'Claude Code' }, 'claude_code', 'Haiku 5.5')).toBe('Haiku 5.5 on Claude Code');
+		expect(chipLabel({ model: 'llama3.2', backend_label: 'Ollama' }, 'open_ai')).toBe('llama3.2 on Ollama');
+		expect(chipLabel({ model: null, backend_label: 'Home Hermes' }, 'hermes')).toBe('Home Hermes');
+		expect(chipLabel({ model: 'hermes-agent', backend_label: 'Home Hermes' }, 'hermes')).toBe('Home Hermes');
+		expect(chipLabel({ model: 'default', backend_label: 'Claude Code' }, 'claude_code', 'Default (recommended)')).toBe('Claude Code');
+		expect(chipLabel({ model: 'gpt-6-luna', backend_label: '' }, 'codex')).toBe('gpt-6-luna');
 	});
 
 	it('keeps the bot’s own model on its own backend and starts elsewhere on the first', () => {

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import {
-		allRows,
 		answer,
 		app,
 		canStop,
@@ -12,9 +11,7 @@
 		openRemote,
 		openRun,
 		runNow,
-		scheduleRows,
 		sectionOf,
-		sectionRows,
 		selectSchedule,
 		selectedSchedule,
 		setPaused,
@@ -39,18 +36,18 @@
 	import QuitDialog from '$lib/components/QuitDialog.svelte';
 	import Resizer from '$lib/components/Resizer.svelte';
 	import SettingsDialog from '$lib/components/SettingsDialog.svelte';
-	import StatusBar from '$lib/components/StatusBar.svelte';
+	import RailFoot from '$lib/components/RailFoot.svelte';
 	import Thread from '$lib/components/Thread.svelte';
 	import { carriesFiles } from '$lib/attach/intake';
 	import { isEmptyConversation, newConversation as newConversationRule } from '$lib/conversations';
-	import type { BotId, BotView, CommandError, NoticeKind, RunState, ScheduleView } from '$lib/core/index';
+	import type { BotId, BotView, CommandError, NoticeKind, ScheduleView } from '$lib/core/index';
 	import { NO_LAST_TURN, type ThreadState } from '$lib/core/patches';
 	import { fromSource, sourceName } from '$lib/hermes';
 	import { loadNotificationSettings, startNotifications } from '$lib/notifications.svelte';
 	import { standing } from '$lib/schedules';
 	import { isTextField } from '$lib/request-keys';
 	import { loadRunningSettings, requestQuit, running } from '$lib/running.svelte';
-	import { barLabel, busyCount } from '$lib/update-rules';
+	import { busyCount, updateLine } from '$lib/update-rules';
 	import { startTheme } from '$lib/theme.svelte';
 	import { watchWindowErrors } from '$lib/problems';
 	import { atRisk, requestUpdate, startUpdates, updates } from '$lib/updates.svelte';
@@ -89,8 +86,6 @@
 	 */
 	const shown = $derived(selected ?? remoteRow ?? unrun);
 	const kind = $derived(schedule ? 'schedule' : !selected ? 'remote' : section ? 'section' : 'bot');
-	/** Runs that are under way or need the person count in the status bar as bots do. */
-	const counted = $derived([...app.bots, ...sectionRows(), ...scheduleRows().filter((r) => r.state !== 'idle')]);
 	const origin = $derived(
 		app.remote && !selected
 			? sourceName(app.remote.conversation.source)
@@ -98,7 +93,6 @@
 				? `Continued ${fromSource(section.view.continued_from)}`
 				: ''
 	);
-	const backend = $derived(shown ? app.backends.find((b) => b.id === shown.backend) : app.backends[0]);
 	const empty = $derived(
 		selected ? isEmptyConversation(selected.title, app.threads.get(selected.conversation)?.items.length ?? 0) : true
 	);
@@ -305,11 +299,6 @@
 		if (carriesFiles(e.dataTransfer?.types)) e.preventDefault();
 	}
 
-	function jump(states: readonly RunState[]) {
-		const bot = allRows().find((b) => states.includes(b.state));
-		if (bot) select(bot.id);
-	}
-
 	function onkeydown(e: KeyboardEvent) {
 		if (!e.ctrlKey || e.altKey || e.metaKey) return;
 		const key = e.key.toLowerCase();
@@ -349,152 +338,150 @@
 
 <svelte:window bind:innerWidth={width} {onkeydown} {ondragover} {ondrop} />
 
-<div class="app">
-	<div
-		class="cols"
-		class:narrow
-		class:with-inspector={inspectorOpen}
-		style:--rail="{Math.min(railWidth, railMax)}px"
-		style:--inspector="{Math.min(inspectorWidth, inspectorMax)}px"
-	>
-		<BotList
-			bind:this={botList}
-			bots={app.bots}
-			selectedId={app.selectedId}
-			onselect={choose}
-			oncompose={compose}
-			onnew={openNew}
-			schedules={app.schedules}
-			scheduleId={app.scheduleId}
-			onselectschedule={chooseSchedule}
-			onnewschedule={() => openSchedule(null)}
-		/>
-		{#if shown}
-			<Thread
-				bind:this={threadView}
-				bot={shown}
-				{kind}
-				scheduled={schedule
-					? {
-							view: schedule,
-							hasRun: !!selected,
-							standing: standing(schedule, app.now, app.hour12),
-							onrunnow: () => runNow(schedule.id),
-							onpause: () => setPaused(schedule.id, !schedule.paused)
-						}
-					: null}
-				context={origin}
-				readonly={app.remote && !selected
-					? {
-							from: fromSource(app.remote.conversation.source),
-							loaded: app.remote.loaded,
-							error: app.remote.error,
-							continuing: app.remote.continuing,
-							oncontinue: continueHere,
-							onretry: retryRemote
-						}
-					: null}
-				thread={selected ? app.threads.get(selected.conversation) : app.remote ? remoteThread(app.remote) : undefined}
-				{inspectorOpen}
-				error={app.lastError}
-				canStop={canStop(selected)}
-				{next}
-				onanswer={answer}
-				onsend={send}
-				onremove={removeWaiting}
-				onredo={redo}
-				ondraft={setDraft}
-				onstop={stop}
-				onedit={() => (schedule ? openSchedule(schedule) : (dialog = 'edit'))}
-				onnew={startFromThread}
-				ontoggleinspector={() => (inspectorChoice = !inspectorOpen)}
-			/>
-		{:else}
-			<main class="blank">
-				{#if !app.ready}
-					<p class="quiet">Loading…</p>
-				{:else if app.lastError}
-					<p>{app.lastError}</p>
-				{:else if app.backends.length === 0}
-					<p>Connect a backend to add your first bot.</p>
-					<button type="button" class="action" onclick={() => (dialog = 'backends')}>Connect a backend</button>
-				{:else}
-					<p>No bots yet.</p>
-					<button type="button" class="action" onclick={() => (dialog = 'new')}>New bot <kbd>Ctrl+N</kbd></button>
-				{/if}
-			</main>
-		{/if}
-		{#if inspectorOpen && shown}
-			<Inspector
-				bot={shown}
-				{kind}
-				scheduled={schedule
-					? {
-							view: schedule,
-							runs: app.runs.schedule === schedule.id ? app.runs.runs : [],
-							total: app.runs.schedule === schedule.id ? app.runs.total : null,
-							loaded: app.runs.schedule === schedule.id && app.runs.loaded,
-							error: app.runs.schedule === schedule.id ? app.runs.error : '',
-							shown: selected?.id ?? null,
-							hour12: app.hour12,
-							onopenrun: openRun,
-							onedit: () => openSchedule(schedule)
-						}
-					: null}
-				schedules={kind === 'bot' ? app.schedules.filter((s) => s.bot === shown.id) : []}
-				onopenschedule={selectSchedule}
-				onnewschedule={() => openSchedule(null, shown.id)}
-				{origin}
-				backend={app.backends.find((b) => b.id === shown.backend)}
-				turns={app.usage.session === shown.conversation ? app.usage.turns : []}
-				total={app.usage.session === shown.conversation ? app.usage.total : null}
-				allTotal={app.botSpend.bot === shown.id ? app.botSpend.spend : null}
-				error={app.usage.session === shown.conversation ? app.usage.error : ''}
-				requests={app.requestLog.session === shown.conversation ? app.requestLog.entries : []}
-				requestsError={app.requestLog.session === shown.conversation ? app.requestLog.error : ''}
-				edits={app.edits}
-				{empty}
-				onedit={() => (dialog = 'edit')}
-				onsetprice={openPrices}
-				onownhardware={(model) => setPrice(model, '0', '0', null, 'local')}
-			/>
-		{/if}
-		<Resizer
-			side="left"
-			label="Resize bot list"
-			at="var(--rail)"
-			width={Math.min(railWidth, railMax)}
-			min={RAIL.min}
-			max={railMax}
-			home={RAIL.home}
-			onresize={resizeRail}
-		/>
-		{#if inspectorOpen}
-			<Resizer
-				side="right"
-				label="Resize inspector"
-				at="calc(100% - var(--inspector))"
-				width={Math.min(inspectorWidth, inspectorMax)}
-				min={INSPECTOR.min}
-				max={inspectorMax}
-				home={INSPECTOR.home}
-				onresize={resizeInspector}
-			/>
-		{/if}
-	</div>
-	<StatusBar
-		bots={counted}
-		{backend}
-		spend={app.spend}
-		onjump={jump}
-		onbackends={() => (dialog = 'backends')}
-		onprices={() => openPrices()}
+<div
+	class="cols"
+	class:narrow
+	class:with-inspector={inspectorOpen}
+	style:--rail="{Math.min(railWidth, railMax)}px"
+	style:--inspector="{Math.min(inspectorWidth, inspectorMax)}px"
+>
+	<BotList
+		bind:this={botList}
+		bots={app.bots}
+		selectedId={app.selectedId}
+		onselect={choose}
+		oncompose={compose}
+		onnew={openNew}
+		schedules={app.schedules}
+		scheduleId={app.scheduleId}
+		onselectschedule={chooseSchedule}
+		onnewschedule={() => openSchedule(null)}
 		oninbox={() => (dialog = 'inbox')}
-		onsettings={() => (dialog = 'settings')}
-		update={barLabel(updates.state, busyCount(atRisk()))}
-		onupdate={update}
-		announcement={updates.announcement}
+	>
+		{#snippet foot()}
+			<RailFoot
+				spend={app.spend}
+				onprices={() => openPrices()}
+				onbackends={() => (dialog = 'backends')}
+				onsettings={() => (dialog = 'settings')}
+				update={updateLine(updates.state, busyCount(atRisk()))}
+				onupdate={update}
+				announcement={updates.announcement}
+			/>
+		{/snippet}
+	</BotList>
+	{#if shown}
+		<Thread
+			bind:this={threadView}
+			bot={shown}
+			{kind}
+			scheduled={schedule
+				? {
+						view: schedule,
+						hasRun: !!selected,
+						standing: standing(schedule, app.now, app.hour12),
+						onrunnow: () => runNow(schedule.id),
+						onpause: () => setPaused(schedule.id, !schedule.paused)
+					}
+				: null}
+			context={origin}
+			readonly={app.remote && !selected
+				? {
+						from: fromSource(app.remote.conversation.source),
+						loaded: app.remote.loaded,
+						error: app.remote.error,
+						continuing: app.remote.continuing,
+						oncontinue: continueHere,
+						onretry: retryRemote
+					}
+				: null}
+			thread={selected ? app.threads.get(selected.conversation) : app.remote ? remoteThread(app.remote) : undefined}
+			{inspectorOpen}
+			error={app.lastError}
+			canStop={canStop(selected)}
+			{next}
+			onanswer={answer}
+			onsend={send}
+			onremove={removeWaiting}
+			onredo={redo}
+			ondraft={setDraft}
+			onstop={stop}
+			onedit={() => (schedule ? openSchedule(schedule) : (dialog = 'edit'))}
+			onnew={startFromThread}
+			ontoggleinspector={() => (inspectorChoice = !inspectorOpen)}
+		/>
+	{:else}
+		<main class="blank">
+			{#if !app.ready}
+				<p class="quiet">Loading…</p>
+			{:else if app.lastError}
+				<p>{app.lastError}</p>
+			{:else if app.backends.length === 0}
+				<p>Connect a backend to add your first bot.</p>
+				<button type="button" class="action" onclick={() => (dialog = 'backends')}>Connect a backend</button>
+			{:else}
+				<p>No bots yet.</p>
+				<button type="button" class="action" onclick={() => (dialog = 'new')}>New bot <kbd>Ctrl+N</kbd></button>
+			{/if}
+		</main>
+	{/if}
+	{#if inspectorOpen && shown}
+		<Inspector
+			bot={shown}
+			{kind}
+			scheduled={schedule
+				? {
+						view: schedule,
+						runs: app.runs.schedule === schedule.id ? app.runs.runs : [],
+						total: app.runs.schedule === schedule.id ? app.runs.total : null,
+						loaded: app.runs.schedule === schedule.id && app.runs.loaded,
+						error: app.runs.schedule === schedule.id ? app.runs.error : '',
+						shown: selected?.id ?? null,
+						hour12: app.hour12,
+						onopenrun: openRun,
+						onedit: () => openSchedule(schedule)
+					}
+				: null}
+			schedules={kind === 'bot' ? app.schedules.filter((s) => s.bot === shown.id) : []}
+			onopenschedule={selectSchedule}
+			onnewschedule={() => openSchedule(null, shown.id)}
+			{origin}
+			backend={app.backends.find((b) => b.id === shown.backend)}
+			turns={app.usage.session === shown.conversation ? app.usage.turns : []}
+			total={app.usage.session === shown.conversation ? app.usage.total : null}
+			allTotal={app.botSpend.bot === shown.id ? app.botSpend.spend : null}
+			error={app.usage.session === shown.conversation ? app.usage.error : ''}
+			requests={app.requestLog.session === shown.conversation ? app.requestLog.entries : []}
+			requestsError={app.requestLog.session === shown.conversation ? app.requestLog.error : ''}
+			edits={app.edits}
+			{empty}
+			onedit={() => (dialog = 'edit')}
+			onsetprice={openPrices}
+			onownhardware={(model) => setPrice(model, '0', '0', null, 'local')}
+		/>
+	{/if}
+	<Resizer
+		side="left"
+		label="Resize bot list"
+		at="var(--rail)"
+		width={Math.min(railWidth, railMax)}
+		min={RAIL.min}
+		max={railMax}
+		home={RAIL.home}
+		onresize={resizeRail}
 	/>
+	{#if inspectorOpen}
+		<Resizer
+			side="right"
+			label="Resize inspector"
+			at="calc(100% - var(--inspector))"
+			width={Math.min(inspectorWidth, inspectorMax)}
+			min={INSPECTOR.min}
+			max={inspectorMax}
+			home={INSPECTOR.home}
+			onresize={resizeInspector}
+		/>
+	{/if}
 </div>
 
 {#if dialog === 'backends'}
@@ -518,17 +505,11 @@
 {/if}
 
 <style>
-	.app {
-		display: grid;
-		grid-template-rows: minmax(0, 1fr) auto;
-		height: 100vh;
-	}
-
 	.cols {
 		position: relative;
 		display: grid;
 		grid-template-columns: var(--rail) minmax(0, 1fr);
-		min-height: 0;
+		height: 100vh;
 	}
 
 	.cols.with-inspector {
