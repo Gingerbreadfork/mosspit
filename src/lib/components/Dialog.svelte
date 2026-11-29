@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { clickedAway, outside } from '$lib/dialog';
 
 	interface Props {
 		title: string;
@@ -7,7 +8,7 @@
 		wide?: boolean;
 		/** A large two-pane frame whose content fills it and handles its own scrolling. */
 		large?: boolean;
-		/** When given, Esc and a click on the backdrop call this instead of closing. */
+		/** When given, Esc and a click away from the dialog call this instead of closing. */
 		onrequestclose?: () => void;
 		/** Called when the dialog closes, including by Esc. */
 		onclose: () => void;
@@ -28,8 +29,7 @@
 	/** True for a pointer event on the backdrop, which the browser reports on the dialog itself. */
 	function onBackdrop(event: MouseEvent): boolean {
 		if (event.target !== dialog || !dialog) return false;
-		const r = dialog.getBoundingClientRect();
-		return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom;
+		return outside(dialog.getBoundingClientRect(), event.clientX, event.clientY);
 	}
 
 	function onkeydown(event: KeyboardEvent) {
@@ -48,8 +48,12 @@
 		pressedBackdrop = onBackdrop(event);
 	}
 
+	// A click away closes the dialog as Esc does.
 	function onclick(event: MouseEvent) {
-		if (onrequestclose && pressedBackdrop && onBackdrop(event)) onrequestclose();
+		if (clickedAway(pressedBackdrop, onBackdrop(event))) {
+			if (onrequestclose) onrequestclose();
+			else dialog?.close();
+		}
 		pressedBackdrop = false;
 	}
 </script>
