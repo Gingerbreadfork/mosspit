@@ -1,6 +1,15 @@
+<script lang="ts" module>
+	// Whether the person last acted with the pointer or with a key.
+	let byPointer = false;
+	if (typeof window !== 'undefined') {
+		window.addEventListener('pointerdown', () => (byPointer = true), true);
+		window.addEventListener('keydown', () => (byPointer = false), true);
+	}
+</script>
+
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { clickedAway, outside } from '$lib/dialog';
+	import { clickedAway, letsGoOfFocus, outside } from '$lib/dialog';
 
 	interface Props {
 		title: string;
@@ -25,6 +34,23 @@
 	$effect(() => {
 		dialog?.showModal();
 	});
+
+	/** Takes focus off the button that opened the dialog, once it has it back, after a close by pointer. */
+	function letGo() {
+		const pointer = byPointer;
+		requestAnimationFrame(() => {
+			const focused = document.activeElement;
+			if (focused instanceof HTMLElement && letsGoOfFocus(pointer, focused.tagName, focused.isContentEditable)) focused.blur();
+		});
+	}
+
+	// The dialog can also go by being taken off the page, with no close event.
+	$effect(() => letGo);
+
+	function closed() {
+		letGo();
+		onclose();
+	}
 
 	/** True for a pointer event on the backdrop, which the browser reports on the dialog itself. */
 	function onBackdrop(event: MouseEvent): boolean {
@@ -64,7 +90,7 @@
 	class:wide
 	class:large
 	aria-labelledby="{id}-title"
-	{onclose}
+	onclose={closed}
 	{oncancel}
 	{onkeydown}
 	{onpointerdown}
