@@ -10,8 +10,8 @@ import {
 	type ThreadState
 } from './patches';
 
-const you: ThreadItem = { kind: 'message', id: 'm1', author: 'you', at_ms: 1, text: 'Hello', reasoning: '', attachments: [] };
-const bot: ThreadItem = { kind: 'message', id: 'm2', author: 'bot', at_ms: 2, text: '', reasoning: '', attachments: [] };
+const you: ThreadItem = { kind: 'message', id: 'm1', author: 'you', from: null, at_ms: 1, text: 'Hello', reasoning: '', attachments: [] };
+const bot: ThreadItem = { kind: 'message', id: 'm2', author: 'bot', from: null, at_ms: 2, text: '', reasoning: '', attachments: [] };
 const note: ThreadItem = { kind: 'note', id: 'n1', at_ms: 3, tone: 'quiet', text: 'Stopped.' };
 const request: RequestView = {
 	id: 'r1',
@@ -147,8 +147,8 @@ describe('applyNumbered', () => {
 });
 
 describe('waiting messages', () => {
-	const held: WaitingView = { id: '7', text: 'Also this', attachments: [], at_ms: 5, state: 'held' };
-	const sent: WaitingView = { id: '8', text: 'And that', attachments: [], at_ms: 6, state: 'sent' };
+	const held: WaitingView = { id: '7', text: 'Also this', attachments: [], at_ms: 5, state: 'held', from: null };
+	const sent: WaitingView = { id: '8', text: 'And that', attachments: [], at_ms: 6, state: 'sent', from: null };
 
 	it('takes a newer list and skips an older one', () => {
 		const next = applyWaiting(thread(), [held, sent], 2);
@@ -159,7 +159,7 @@ describe('waiting messages', () => {
 
 	it('lands a message and drops it from the list in one update', () => {
 		const waiting = applyWaiting(thread(), [held], 1)!;
-		const landed: ThreadItem = { kind: 'message', id: '9', author: 'you', at_ms: 7, text: 'Also this', reasoning: '', attachments: [] };
+		const landed: ThreadItem = { kind: 'message', id: '9', author: 'you', from: null, at_ms: 7, text: 'Also this', reasoning: '', attachments: [] };
 		const next = applyNumbered(waiting, 9, [
 			{ op: 'push', item: landed },
 			{ op: 'waiting', waiting: [], rev: 2 }
@@ -202,7 +202,7 @@ describe('attachments', () => {
 	});
 
 	it('shows a waiting message with its attachments', () => {
-		const waiting: WaitingView = { id: '7', text: '', attachments: [shot], at_ms: 5, state: 'held' };
+		const waiting: WaitingView = { id: '7', text: '', attachments: [shot], at_ms: 5, state: 'held', from: null };
 		expect(applyWaiting(thread(), [waiting], 1)?.waiting[0].attachments).toEqual([shot]);
 	});
 

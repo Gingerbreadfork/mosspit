@@ -76,6 +76,7 @@ export type { ScheduleId } from './bindings/ScheduleId';
 export type { SchedulePreview } from './bindings/SchedulePreview';
 export type { ScheduleRunsView } from './bindings/ScheduleRunsView';
 export type { ScheduleView } from './bindings/ScheduleView';
+export type { SenderView } from './bindings/SenderView';
 export type { SessionId } from './bindings/SessionId';
 export type { SessionSupport } from './bindings/SessionSupport';
 export type { SkillView } from './bindings/SkillView';

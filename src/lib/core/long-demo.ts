@@ -144,14 +144,14 @@ export function longConversation(turns: number, endMs: number, seed = 1): Thread
 		const subject = pick(rand, SUBJECTS);
 		const attachments: Attachment[] =
 			i % 25 === 7 ? [{ id: `L${i}img`, kind: 'image', name: `screenshot-${i}.png`, media_type: 'image/png', size: 74, width: 640, height: 480 }] : [];
-		items.push({ kind: 'message', id: `L${i}y`, author: 'you', at_ms: at, text: pick(rand, ASKS).replace('{s}', subject), reasoning: '', attachments });
+		items.push({ kind: 'message', id: `L${i}y`, author: 'you', from: null, at_ms: at, text: pick(rand, ASKS).replace('{s}', subject), reasoning: '', attachments });
 		const reasoning = rand() < 0.3 ? `Start with ${subject}, since that is where the trouble shows. ${pick(rand, SENTENCES)}` : '';
 		if (i % 6 === 3) {
-			items.push({ kind: 'message', id: `L${i}a`, author: 'bot', at_ms: at + 5_000, text: 'Let me look at the code first.', reasoning, attachments: [] });
+			items.push({ kind: 'message', id: `L${i}a`, author: 'bot', from: null, at_ms: at + 5_000, text: 'Let me look at the code first.', reasoning, attachments: [] });
 			items.push({ kind: 'tools', id: `L${i}t`, calls: tools(rand, i, at + 10_000) });
-			items.push({ kind: 'message', id: `L${i}r`, author: 'bot', at_ms: at + 60_000, text: reply(rand, i % 5 === 2), reasoning: '', attachments: [] });
+			items.push({ kind: 'message', id: `L${i}r`, author: 'bot', from: null, at_ms: at + 60_000, text: reply(rand, i % 5 === 2), reasoning: '', attachments: [] });
 		} else {
-			items.push({ kind: 'message', id: `L${i}r`, author: 'bot', at_ms: at + 30_000, text: reply(rand, i % 5 === 2), reasoning, attachments: [] });
+			items.push({ kind: 'message', id: `L${i}r`, author: 'bot', from: null, at_ms: at + 30_000, text: reply(rand, i % 5 === 2), reasoning, attachments: [] });
 		}
 		const input = 2_000 + i * 40 + Math.floor(rand() * 500);
 		items.push({ kind: 'usage', id: `L${i}u`, at_ms: at + 61_000, input_tokens: input, output_tokens: 80 + Math.floor(rand() * 900), reasoning_tokens: reasoning ? 40 + Math.floor(rand() * 200) : null });

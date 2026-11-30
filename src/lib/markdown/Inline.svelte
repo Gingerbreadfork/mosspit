@@ -3,6 +3,7 @@
 	import { decodeEntities } from './blocks';
 	import { openLink, safeHref } from './links';
 	import Inline from './Inline.svelte';
+	import TaggedText from './TaggedText.svelte';
 
 	let { tokens }: { tokens: Token[] } = $props();
 </script>
@@ -10,7 +11,7 @@
 <!-- Every value from the reply is rendered as text, never as markup. -->
 {#each (tokens as MarkedToken[]) as token}
 	{#if token.type === 'text'}
-		{#if token.tokens}<Inline tokens={token.tokens} />{:else}{decodeEntities(token.text)}{/if}
+		{#if token.tokens}<Inline tokens={token.tokens} />{:else}<TaggedText text={decodeEntities(token.text)} />{/if}
 	{:else if token.type === 'escape'}
 		{token.text}
 	{:else if token.type === 'strong'}

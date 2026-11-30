@@ -210,6 +210,7 @@ impl Rig {
                 ),
                 ThreadItem::Usage { .. } => "usage".to_owned(),
                 ThreadItem::Note { tone, text, .. } => format!("{tone:?} note: {text}"),
+                ThreadItem::Passed { to, held, .. } => format!("passed to {} held {held}", to.name),
             })
             .collect()
     }

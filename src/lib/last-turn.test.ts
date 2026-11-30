@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ThreadItem } from './core/index';
 import { editingNote, lastMessage, lastReply, tryAgainWarning } from './last-turn';
 
-const you = (id: string, text: string): ThreadItem => ({ kind: 'message', id, author: 'you', at_ms: 1, text, reasoning: '', attachments: [] });
-const bot = (id: string, text: string, reasoning = ''): ThreadItem => ({ kind: 'message', id, author: 'bot', at_ms: 2, text, reasoning, attachments: [] });
+const you = (id: string, text: string): ThreadItem => ({ kind: 'message', id, author: 'you', from: null, at_ms: 1, text, reasoning: '', attachments: [] });
+const bot = (id: string, text: string, reasoning = ''): ThreadItem => ({ kind: 'message', id, author: 'bot', from: null, at_ms: 2, text, reasoning, attachments: [] });
 const tools: ThreadItem = { kind: 'tools', id: 't', calls: [] };
 const note: ThreadItem = { kind: 'note', id: 'n', at_ms: 3, tone: 'quiet', text: 'Stopped.' };
 

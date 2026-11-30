@@ -2,9 +2,12 @@
 	import { tick, untrack, type Snippet } from 'svelte';
 	import AttachmentList from '$lib/attach/AttachmentList.svelte';
 	import { clockTime, shorten } from '$lib/core/fact';
-	import type { Attachment, ThreadItem, WaitingView } from '$lib/core/index';
+	import type { Attachment, BotView, ThreadItem, WaitingView } from '$lib/core/index';
+	import Critter from '$lib/critter/Critter.svelte';
 	import { copyText, lastReply } from '$lib/last-turn';
 	import Markdown from '$lib/markdown/Markdown.svelte';
+	import TaggedText from '$lib/markdown/TaggedText.svelte';
+	import { provideTags } from '$lib/markdown/tags';
 	import { prefs } from '$lib/prefs.svelte';
 	import { earlierStart, pages, sameRows, windowStart } from '$lib/transcript-window';
 	import ToolCalls from './ToolCalls.svelte';
@@ -30,6 +33,10 @@
 		onremove?: (id: string) => void;
 		/** Opens an attachment in the viewer. */
 		onopen?: (attachment: Attachment) => void;
+		/** The bots whose tags are marked in the text. */
+		bots?: BotView[];
+		/** Shows another bot's conversation, from its tag or from a message passed to or from it. */
+		onopenbot?: (bot: string) => void;
 		empty?: Snippet;
 		/** Drawn under the last item. */
 		after?: Snippet;
@@ -46,9 +53,16 @@
 		waiting = [],
 		onremove,
 		onopen,
+		bots = [],
+		onopenbot,
 		empty,
 		after
 	}: Props = $props();
+
+	provideTags({ bots: () => bots, open: (bot) => onopenbot?.(bot) });
+
+	/** Whether a bot named in the conversation is still there to open. */
+	const known = (bot: string) => onopenbot !== undefined && bots.some((b) => b.id === bot);
 
 	const NONE = new Set<string>();
 
@@ -228,14 +242,33 @@
 	});
 </script>
 
+{#snippet passedBy(sender: { bot: string; name: string; look: string }, atMs: number)}
+	<span class="by">
+		<Critter name={sender.look} mood="idle" size={18} />
+		<span>
+			{#if known(sender.bot)}
+				<button type="button" class="open" onclick={() => onopenbot?.(sender.bot)}><b>{sender.name}</b></button>
+			{:else}
+				<b>{sender.name}</b>
+			{/if}
+			passed this on {clockTime(atMs)}
+		</span>
+	</span>
+{/snippet}
+
 {#snippet row(item: ThreadItem, skippable: boolean)}
 	{#if item.kind !== 'usage' || usageText(item)}
 		<div class="row" {@attach skippable && remember}>
 			{#if item.kind === 'message'}
-				{@const author = item.author === 'you' ? 'You' : name}
+				{@const sender = item.from}
+				{@const author = sender ? sender.name : item.author === 'you' ? 'You' : name}
 				<article class:you={item.author === 'you'} class:faded={faded(item)}>
 					<div class="who">
-						<span><b>{author}</b> {clockTime(item.at_ms)}</span>
+						{#if sender}
+							{@render passedBy(sender, item.at_ms)}
+						{:else}
+							<span><b>{author}</b> {clockTime(item.at_ms)}</span>
+						{/if}
 						{#if item.text.trim()}
 							<button
 								type="button"
@@ -245,7 +278,7 @@
 								aria-live="polite"
 							>
 								{copyLabel(item.id)}{#if copied?.id !== item.id}<span class="visually-hidden"
-										>{` ${item.author === 'you' ? 'your' : `${name}'s`} message from ${clockTime(item.at_ms)}`}</span
+										>{` ${sender ? `${sender.name}'s` : item.author === 'you' ? 'your' : `${name}'s`} message from ${clockTime(item.at_ms)}`}</span
 									>{/if}
 							</button>
 						{/if}
@@ -258,8 +291,10 @@
 					{/if}
 					{#if item.text.trim() && item.author === 'bot'}
 						<Markdown text={item.text} streaming={item.id === last?.id && working} />
+					{:else if item.text.trim() && sender}
+						<Markdown text={item.text} />
 					{:else if item.text.trim()}
-						<p class="text">{item.text.trimStart()}</p>
+						<p class="text"><TaggedText text={item.text.trimStart()} /></p>
 					{/if}
 					{#if item.attachments.length > 0}
 						<AttachmentList attachments={item.attachments} {onopen} />
@@ -274,6 +309,21 @@
 				{#if text}
 					<p class="usage fade" class:faded={faded(item)}>{text}</p>
 				{/if}
+			{:else if item.kind === 'passed'}
+				<p class="event fade passed" class:faded={faded(item)}>
+					<span class="time">{clockTime(item.at_ms)}</span>
+					<Critter name={item.to.look} mood="idle" size={16} />
+					<span>
+						Passed to
+						{#if known(item.to.bot)}
+							<button type="button" class="open" onclick={() => onopenbot?.(item.to.bot)}>{item.to.name}</button>{item.held
+								? ', who reads it after what it is doing now.'
+								: '.'}
+						{:else}
+							{item.to.name}.
+						{/if}
+					</span>
+				</p>
 			{:else}
 				<p class="event fade {item.tone}" class:faded={faded(item)}>
 					<span class="time">{clockTime(item.at_ms)}</span>
@@ -309,9 +359,17 @@
 			{/if}
 			{#each waiting as message (message.id)}
 				<article class="you pending">
-					<div class="who"><span><b>You</b> {clockTime(message.at_ms)}</span></div>
-					{#if message.text.trim()}
-						<p class="text">{message.text.trimStart()}</p>
+					<div class="who">
+						{#if message.from}
+							{@render passedBy(message.from, message.at_ms)}
+						{:else}
+							<span><b>You</b> {clockTime(message.at_ms)}</span>
+						{/if}
+					</div>
+					{#if message.text.trim() && message.from}
+						<div class="said"><Markdown text={message.text} /></div>
+					{:else if message.text.trim()}
+						<p class="text"><TaggedText text={message.text.trimStart()} /></p>
 					{/if}
 					{#if message.attachments.length > 0}
 						<div class="attached">
@@ -438,6 +496,7 @@
 	/* Not in the conversation yet, so drawn lighter than a message that is. */
 	.pending .who,
 	.pending .text,
+	.pending .said,
 	.pending .attached {
 		opacity: 0.6;
 	}
@@ -469,6 +528,37 @@
 
 	.event.ok {
 		color: var(--moss);
+	}
+
+	/* A message passed to or from another bot shows that bot's face beside the words. */
+	.by,
+	.event.passed {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.event.passed .time {
+		margin-right: 0;
+	}
+
+	/* Another bot's name opens its conversation. */
+	.open {
+		padding: 0;
+		font: inherit;
+		color: var(--ink);
+		text-decoration: underline;
+		text-decoration-color: var(--control);
+		text-underline-offset: 2px;
+	}
+
+	.open:hover {
+		text-decoration-color: currentColor;
+	}
+
+	/* In a message's heading the name is already set apart, so the line shows only under the pointer. */
+	.by .open:not(:hover) {
+		text-decoration: none;
 	}
 
 	.event.waiting {

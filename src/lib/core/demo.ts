@@ -4,6 +4,7 @@
 import type { Channel } from '@tauri-apps/api/core';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { version } from '../../../package.json';
+import { tagged } from '../mentions';
 import { DEFAULT_NOTES } from './bindings/DefaultNotes';
 import type {
 	AbilitiesView,
@@ -47,6 +48,7 @@ import type {
 	RequestView,
 	RunEnding,
 	RunState,
+	SenderView,
 	ScheduleView,
 	ThreadItem,
 	ThreadPatch,
@@ -95,6 +97,10 @@ interface Session {
 	resume?: () => [number, () => void][];
 	/** Whether the backend took the last turn on. A Hermes turn it never saw can be replaced. */
 	accepted: boolean;
+	/** The bots the turn under way passes its reply to when it ends. */
+	passTo?: string[];
+	/** True when the person asked for the work to come back, so whoever gets it answers. */
+	wantsBack?: boolean;
 	/** What the UI was last told the last turn allows. */
 	lastTurn: LastTurn;
 	/** Messages sent while the bot works that have not reached the conversation yet. */
@@ -539,18 +545,19 @@ function base(bot: string | null, createdAgo = 0, updatedAgo = createdAgo): Sess
 	};
 }
 
-const you = (id: string, minutes: number, text: string): ThreadItem => ({ kind: 'message', id, author: 'you', at_ms: ago(minutes), text, reasoning: '', attachments: [] });
-const said = (id: string, minutes: number, text: string): ThreadItem => ({ kind: 'message', id, author: 'bot', at_ms: ago(minutes), text, reasoning: '', attachments: [] });
+const you = (id: string, minutes: number, text: string): ThreadItem => ({ kind: 'message', id, author: 'you', from: null, at_ms: ago(minutes), text, reasoning: '', attachments: [] });
+const said = (id: string, minutes: number, text: string): ThreadItem => ({ kind: 'message', id, author: 'bot', from: null, at_ms: ago(minutes), text, reasoning: '', attachments: [] });
 
 const sessions: Record<string, Session> = {
 	'reed-c0': {
 		...base('reed', 9, 2),
 		items: [
-			{ kind: 'message', id: 'm1', author: 'you', at_ms: ago(9), text: "Fix the flaky reconnect test in gateway-client. Don't change the public API.", reasoning: '', attachments: [] },
+			{ kind: 'message', id: 'm1', author: 'you', from: null, at_ms: ago(9), text: "Fix the flaky reconnect test in gateway-client. Don't change the public API.", reasoning: '', attachments: [] },
 			{
 				kind: 'message',
 				id: 'm2',
 				author: 'bot',
+				from: null,
 				at_ms: ago(8),
 				text: 'The test fails when the socket closes during the replay window. I held replay until the resume ack arrives.',
 				reasoning: 'The failures cluster around runs where the socket drops mid-replay, so the cursor must be racing the ack.',
@@ -592,8 +599,8 @@ const sessions: Record<string, Session> = {
 	'fern-c0': {
 		...base('fern', 10, 6),
 		items: [
-			{ kind: 'message', id: 'm1', author: 'you', at_ms: ago(10), text: 'Draft the release notes for v2.3 from the merged pull requests.', reasoning: '', attachments: [] },
-			{ kind: 'message', id: 'm2', author: 'bot', at_ms: ago(7), text: 'I have a draft with 14 changes grouped into fixes and features.', reasoning: '', attachments: [] }
+			{ kind: 'message', id: 'm1', author: 'you', from: null, at_ms: ago(10), text: 'Draft the release notes for v2.3 from the merged pull requests.', reasoning: '', attachments: [] },
+			{ kind: 'message', id: 'm2', author: 'bot', from: null, at_ms: ago(7), text: 'I have a draft with 14 changes grouped into fixes and features.', reasoning: '', attachments: [] }
 		],
 		request: {
 			id: 'r2',
@@ -610,7 +617,7 @@ const sessions: Record<string, Session> = {
 	'heath-c0': {
 		...base('heath', 5, 4),
 		items: [
-			{ kind: 'message', id: 'm1', author: 'you', at_ms: ago(5), text: 'Clear out the build caches older than a week.', reasoning: '', attachments: [] }
+			{ kind: 'message', id: 'm1', author: 'you', from: null, at_ms: ago(5), text: 'Clear out the build caches older than a week.', reasoning: '', attachments: [] }
 		],
 		request: {
 			id: 'r3',
@@ -627,8 +634,8 @@ const sessions: Record<string, Session> = {
 	'sedge-c0': {
 		...base('sedge', 1, 1),
 		items: [
-			{ kind: 'message', id: 'm1', author: 'you', at_ms: ago(1), text: 'Compare BullMQ, pg-boss and Graphile Worker for our job queue.', reasoning: '', attachments: [] },
-			{ kind: 'message', id: 'm2', author: 'bot', at_ms: ago(1), text: '', reasoning: 'Start with how each one stores jobs, since we already run Postgres.', attachments: [] },
+			{ kind: 'message', id: 'm1', author: 'you', from: null, at_ms: ago(1), text: 'Compare BullMQ, pg-boss and Graphile Worker for our job queue.', reasoning: '', attachments: [] },
+			{ kind: 'message', id: 'm2', author: 'bot', from: null, at_ms: ago(1), text: '', reasoning: 'Start with how each one stores jobs, since we already run Postgres.', attachments: [] },
 			{
 				kind: 'tools',
 				id: 't1',
@@ -645,7 +652,7 @@ const sessions: Record<string, Session> = {
 					}
 				]
 			},
-			{ kind: 'message', id: 'm3', author: 'bot', at_ms: ago(1), text: '', reasoning: 'The registry timed out. Try the changelog on GitHub instead.', attachments: [] }
+			{ kind: 'message', id: 'm3', author: 'bot', from: null, at_ms: ago(1), text: '', reasoning: 'The registry timed out. Try the changelog on GitHub instead.', attachments: [] }
 		],
 		request: null,
 		seq: 0,
@@ -655,7 +662,7 @@ const sessions: Record<string, Session> = {
 	'alder-c0': {
 		...base('alder', 14, 12),
 		items: [
-			{ kind: 'message', id: 'm1', author: 'you', at_ms: ago(14), text: 'Triage the new issues from last night.', reasoning: '', attachments: [] },
+			{ kind: 'message', id: 'm1', author: 'you', from: null, at_ms: ago(14), text: 'Triage the new issues from last night.', reasoning: '', attachments: [] },
 			{ kind: 'note', id: 'n1', at_ms: ago(12), tone: 'stuck', text: 'Backend returned 429: too many requests.' }
 		],
 		request: null,
@@ -668,8 +675,8 @@ const sessions: Record<string, Session> = {
 	'clover-c0': {
 		...base('clover', 50, 48),
 		items: [
-			{ kind: 'message', id: 'm1', author: 'you', at_ms: ago(50), text: 'Find me a dentist appointment next week, after 3:30 pm.', reasoning: '', attachments: [] },
-			{ kind: 'message', id: 'm2', author: 'bot', at_ms: ago(48), text: 'Tuesday at 15:40 or Thursday at 16:10 are free at Harbour Dental.', reasoning: '', attachments: [] },
+			{ kind: 'message', id: 'm1', author: 'you', from: null, at_ms: ago(50), text: 'Find me a dentist appointment next week, after 3:30 pm.', reasoning: '', attachments: [] },
+			{ kind: 'message', id: 'm2', author: 'bot', from: null, at_ms: ago(48), text: 'Tuesday at 15:40 or Thursday at 16:10 are free at Harbour Dental.', reasoning: '', attachments: [] },
 			{ kind: 'usage', id: 'u1', at_ms: ago(48), input_tokens: 2210, output_tokens: 64, reasoning_tokens: null }
 		],
 		request: null,
@@ -680,8 +687,8 @@ const sessions: Record<string, Session> = {
 	'wren-c0': {
 		...base('wren', 92, 90),
 		items: [
-			{ kind: 'message', id: 'm1', author: 'you', at_ms: ago(92), text: 'Summarise the notes from the planning meeting.', reasoning: '', attachments: [] },
-			{ kind: 'message', id: 'm2', author: 'bot', at_ms: ago(90), text: 'Three decisions: ship on the 4th, freeze the API, and hire one more tester.', reasoning: '', attachments: [] },
+			{ kind: 'message', id: 'm1', author: 'you', from: null, at_ms: ago(92), text: 'Summarise the notes from the planning meeting.', reasoning: '', attachments: [] },
+			{ kind: 'message', id: 'm2', author: 'bot', from: null, at_ms: ago(90), text: 'Three decisions: ship on the 4th, freeze the API, and hire one more tester.', reasoning: '', attachments: [] },
 			{ kind: 'usage', id: 'u1', at_ms: ago(90), input_tokens: 1830, output_tokens: 412, reasoning_tokens: null }
 		],
 		request: null,
@@ -697,6 +704,7 @@ const sessions: Record<string, Session> = {
 				kind: 'message',
 				id: 'm2',
 				author: 'bot',
+				from: null,
 				at_ms: ago(7),
 				text: 'I’ll read the notes and the current table first.',
 				reasoning: 'The table lives in one data file, so the change should be small.',
@@ -728,7 +736,7 @@ const sessions: Record<string, Session> = {
 					}
 				]
 			},
-			{ kind: 'message', id: 'm3', author: 'bot', at_ms: ago(4), text: 'The table is updated. Now I need to build the site to check it.', reasoning: '', attachments: [] }
+			{ kind: 'message', id: 'm3', author: 'bot', from: null, at_ms: ago(4), text: 'The table is updated. Now I need to build the site to check it.', reasoning: '', attachments: [] }
 		],
 		request: {
 			id: 'r4',
@@ -750,6 +758,7 @@ const sessions: Record<string, Session> = {
 				kind: 'message',
 				id: 'm2',
 				author: 'bot',
+				from: null,
 				at_ms: ago(8),
 				text: 'I’ll look at how the recipes are written first.',
 				reasoning: 'If the quantities are plain numbers, a small script can scale them all the same way.',
@@ -785,6 +794,7 @@ const sessions: Record<string, Session> = {
 				kind: 'message',
 				id: 'm3',
 				author: 'bot',
+				from: null,
 				at_ms: ago(3),
 				text: 'Each recipe lists its quantities in a table, so I’ll write the scaled copies beside the originals as `*-for-ten.md` with a short script.',
 				reasoning: '',
@@ -808,6 +818,7 @@ const sessions: Record<string, Session> = {
 				kind: 'message',
 				id: 'm2',
 				author: 'bot',
+				from: null,
 				at_ms: ago(11),
 				text: 'I’ll time the suite first to see where the minute goes.',
 				reasoning: 'A test runner with timings will show the slow files at once.',
@@ -844,6 +855,7 @@ const sessions: Record<string, Session> = {
 				kind: 'message',
 				id: 'm3',
 				author: 'bot',
+				from: null,
 				at_ms: ago(6),
 				text: 'Nearly all of it is `search.test.ts`, which builds the whole search index again before each of its twelve tests. Building it once for the file is enough, since no test changes it.',
 				reasoning: '',
@@ -865,7 +877,7 @@ const sessions: Record<string, Session> = {
 					}
 				]
 			},
-			{ kind: 'message', id: 'm4', author: 'bot', at_ms: ago(2), text: 'Changed. Now I’ll run the suite again to check the time and that every test still passes.', reasoning: '', attachments: [] }
+			{ kind: 'message', id: 'm4', author: 'bot', from: null, at_ms: ago(2), text: 'Changed. Now I’ll run the suite again to check the time and that every test still passes.', reasoning: '', attachments: [] }
 		],
 		request: {
 			id: 'r7',
@@ -970,7 +982,7 @@ function uploadWorker(): RemoteDemo {
 		view: { id: 'desk-upload', source: 'desktop', title: 'Refactor the upload worker', message_count: 7, started_at_ms: ago(at + 20), last_active_ms: ago(at) },
 		items: [
 			you('desk-upload-1', at + 20, 'Refactor the upload worker so retries live in one place.'),
-			{ kind: 'message', id: 'desk-upload-2', author: 'bot', at_ms: ago(at + 19), text: '', reasoning: 'Find every place that retries an upload before moving anything.', attachments: [] },
+			{ kind: 'message', id: 'desk-upload-2', author: 'bot', from: null, at_ms: ago(at + 19), text: '', reasoning: 'Find every place that retries an upload before moving anything.', attachments: [] },
 			{
 				kind: 'tools',
 				id: 'desk-upload-3',
@@ -1161,7 +1173,7 @@ function listingFails(key: string): boolean {
 			title: 'Prune old docker images',
 			items: [
 				you('dk1', 6, 'Free some disk space on the build box by pruning old docker images.'),
-				{ kind: 'message', id: 'dk2', author: 'bot', at_ms: ago(5), text: 'Unused images take 38 GB. Pruning them is the quickest win.', reasoning: 'Check what takes the space before deleting anything.', attachments: [] }
+				{ kind: 'message', id: 'dk2', author: 'bot', from: null, at_ms: ago(5), text: 'Unused images take 38 GB. Pruning them is the quickest win.', reasoning: 'Check what takes the space before deleting anything.', attachments: [] }
 			],
 			request: {
 				id: 'r-dk',
@@ -2114,6 +2126,9 @@ function lastTurnOf(session: string): LastTurn {
 	const tools = after.reduce((n, i) => n + (i.kind === 'tools' ? i.calls.length : 0), 0);
 	const state = b.conversation === session ? b.state : s.rest;
 	if (isBusy(state) || s.waiting.length > 0) return { try_again: false, edit: false, tools, start };
+	// A turn another bot's message started is not the person's to take back.
+	const opened = s.items[at];
+	if (opened.kind === 'message' && opened.from) return { try_again: false, edit: false, tools, start };
 	const first = !s.continued && !s.items.slice(0, at).some(isYou);
 	if (s.continued && start === null) return { try_again: false, edit: false, tools, start };
 	if (kindOf(b) === 'open_ai' || !s.accepted || first) return { try_again: true, edit: true, tools, start };
@@ -2379,7 +2394,7 @@ function finishSteps(session: string): [number, () => void][] {
 	if (b && kindOf(b) === 'open_ai') {
 		const plain = ['Here is ', 'what I found. ', 'Nothing else needs ', 'to change.'];
 		return [
-			[300, () => patch(session, { op: 'push', item: { kind: 'message', id: reply, author: 'bot', at_ms: now(), text: '', reasoning: '', attachments: [] } })],
+			[300, () => patch(session, { op: 'push', item: { kind: 'message', id: reply, author: 'bot', from: null, at_ms: now(), text: '', reasoning: '', attachments: [] } })],
 			...plain.map((delta): [number, () => void] => [250, () => patch(session, { op: 'append_text', id: reply, delta })]),
 			[300, () => finishTurn(session, 640, 21)]
 		];
@@ -2397,7 +2412,7 @@ function finishSteps(session: string): [number, () => void][] {
 			// A message the run took while the tool ran is read now, before the reply.
 			const files = sessions[session].waiting.filter((w) => w.state === 'sent').flatMap((w) => w.attachments);
 			landSent(session);
-			patch(session, { op: 'push', item: { kind: 'message', id: reply, author: 'bot', at_ms: now(), text: acknowledge(files), reasoning: '', attachments: [] } });
+			patch(session, { op: 'push', item: { kind: 'message', id: reply, author: 'bot', from: null, at_ms: now(), text: acknowledge(files), reasoning: '', attachments: [] } });
 		}],
 		...chunks.map((delta): [number, () => void] => [250, () => patch(session, { op: 'append_text', id: reply, delta })]),
 		[300, () => endHermesTurn(session)]
@@ -2415,7 +2430,7 @@ function endHermesTurn(session: string) {
 	const chunks = [files.length ? acknowledge(files) : 'Got it. ', 'That fits with ', 'what I found, so ', 'nothing else changes.'];
 	sessions[session].timers = [];
 	schedule(session, [
-		[300, () => patch(session, { op: 'push', item: { kind: 'message', id: second, author: 'bot', at_ms: now(), text: '', reasoning: '', attachments: [] } })],
+		[300, () => patch(session, { op: 'push', item: { kind: 'message', id: second, author: 'bot', from: null, at_ms: now(), text: '', reasoning: '', attachments: [] } })],
 		...chunks.map((delta): [number, () => void] => [220, () => patch(session, { op: 'append_text', id: second, delta })]),
 		[300, () => finishTurn(session, 12480, 31, 26)]
 	]);
@@ -2443,7 +2458,7 @@ function queueMessage(session: string, text: string, attachments: Attachment[]) 
 	s.draft = '';
 	s.attachments = [];
 	keep(attachments);
-	s.waiting.push({ id: fresh('w'), text, attachments, at_ms: now(), state: held ? 'held' : 'sent' });
+	s.waiting.push({ id: fresh('w'), text, attachments, at_ms: now(), state: held ? 'held' : 'sent', from: null });
 	emitWaiting(session);
 }
 
@@ -2466,7 +2481,7 @@ function landSent(session: string): boolean {
 	s.waitingRev += 1;
 	patch(
 		session,
-		...sent.map((w): ThreadPatch => ({ op: 'push', item: { kind: 'message', id: fresh('m'), author: 'you', at_ms: now(), text: w.text, reasoning: '', attachments: w.attachments } })),
+		...sent.map((w): ThreadPatch => ({ op: 'push', item: { kind: 'message', id: fresh('m'), author: 'you', from: w.from, at_ms: now(), text: w.text, reasoning: '', attachments: w.attachments } })),
 		{ op: 'waiting', waiting: structuredClone(waiting), rev: s.waitingRev }
 	);
 	return true;
@@ -2481,14 +2496,14 @@ function carryOn(session: string) {
 	// The first message starts the turn, so it gets a number as the core's do.
 	patch(
 		session,
-		...messages.map((w, i): ThreadPatch => ({ op: 'push', item: { kind: 'message', id: i === 0 ? String(++nextId) : fresh('m'), author: 'you', at_ms: now(), text: w.text, reasoning: '', attachments: w.attachments } })),
+		...messages.map((w, i): ThreadPatch => ({ op: 'push', item: { kind: 'message', id: i === 0 ? String(++nextId) : fresh('m'), author: 'you', from: w.from, at_ms: now(), text: w.text, reasoning: '', attachments: w.attachments } })),
 		{ op: 'waiting', waiting: [], rev: s.waitingRev }
 	);
 	setState(session, 'thinking');
 	const ack = acknowledge(messages.flatMap((w) => w.attachments));
 	const said = fresh('m');
 	const opening: [number, () => void][] = ack
-		? [[400, () => patch(session, { op: 'push', item: { kind: 'message', id: said, author: 'bot', at_ms: now(), text: ack.trim(), reasoning: '', attachments: [] } })]]
+		? [[400, () => patch(session, { op: 'push', item: { kind: 'message', id: said, author: 'bot', from: null, at_ms: now(), text: ack.trim(), reasoning: '', attachments: [] } })]]
 		: [];
 	schedule(session, [...opening, ...finishSteps(session)]);
 }
@@ -2496,19 +2511,21 @@ function carryOn(session: string) {
 /** Puts the waiting messages back in the composer, ahead of the draft. */
 function returnWaiting(session: string) {
 	const s = sessions[session];
-	if (s.waiting.length === 0) return;
-	const text = s.waiting
+	// A bot's message never goes into the composer. It stays waiting.
+	const mine = s.waiting.filter((w) => !w.from);
+	if (mine.length === 0) return;
+	const text = mine
 		.map((w) => w.text)
 		.filter(Boolean)
 		.join('\n\n');
 	if (text) s.draft = s.draft.trim() ? `${text}\n\n${s.draft}` : text;
-	const returned = s.waiting.flatMap((w) => w.attachments);
+	const returned = mine.flatMap((w) => w.attachments);
 	for (const a of returned) {
 		const entry = stored.get(a.id);
 		if (entry) entry.place = 'draft';
 	}
 	s.attachments = [...returned, ...s.attachments];
-	s.waiting = [];
+	s.waiting = s.waiting.filter((w) => w.from);
 	emitWaiting(session);
 	emit({ type: 'returned', session, text, attachments: structuredClone(s.attachments) });
 }
@@ -2519,12 +2536,39 @@ function finishTurn(session: string, input: number, output: number, reasoning: n
 	recordUsage(session, now(), input, output);
 	emit({ type: 'usage_changed', session });
 	sessions[session].timers = [];
+	const to = sessions[session].passTo ?? [];
+	sessions[session].passTo = [];
+	if (to.length > 0) passOn(session, to);
 	// Messages still waiting start the next turn at once, so the bot never rests in between.
 	if (sessions[session].waiting.length > 0) carryOn(session);
 	else setState(session, 'done');
 }
 
-function startTurn(session: string, text: string, fromDraft = true, attachments: Attachment[] = []) {
+/** A message passed on by a bot. With `back` the bot that gets it answers the sender. */
+type PassedBy = SenderView & { back?: boolean };
+
+/** Ends the reply by addressing each bot, records the pass, and gives each the whole reply. */
+function passOn(session: string, to: string[]) {
+	const [sender, s] = find(session);
+	const reply = s.items.findLast((i) => i.kind === 'message' && i.author === 'bot');
+	const targets = to.map((id) => bots.find((x) => x.id === id)).filter((x): x is BotView => x !== undefined);
+	if (!reply || reply.kind !== 'message' || targets.length === 0) return;
+	const tags = targets.map((t) => `@${t.name}`).join(' ');
+	patch(session, { op: 'append_text', id: reply.id, delta: `\n\n${tags} ${s.wantsBack === false ? 'here it is, with my changes.' : 'over to you for the next part.'}` });
+	const from: SenderView = { bot: sender.id, name: sender.name, look: sender.look };
+	for (const target of targets) {
+		const held = isBusy(target.state);
+		patch(session, { op: 'push', item: { kind: 'passed', id: fresh('p'), at_ms: now(), to: { bot: target.id, name: target.name, look: target.look }, held } });
+		if (held) {
+			sessions[target.conversation].waiting.push({ id: fresh('w'), text: reply.text, attachments: [], at_ms: now(), state: 'held', from });
+			emitWaiting(target.conversation);
+		} else {
+			startTurn(target.conversation, reply.text, false, [], { ...from, back: s.wantsBack });
+		}
+	}
+}
+
+function startTurn(session: string, text: string, fromDraft = true, attachments: Attachment[] = [], from?: PassedBy) {
 	const [b, s] = find(session);
 	if (b.conversation !== session) fail('invalid', `This isn't ${b.name}'s current conversation. Open it to continue it.`);
 	if (b.state === 'thinking' || b.state === 'tool' || b.state === 'waiting') {
@@ -2539,12 +2583,16 @@ function startTurn(session: string, text: string, fromDraft = true, attachments:
 	}
 	keep(attachments);
 	s.accepted = true;
-	patch(session, { op: 'push', item: { kind: 'message', id: String(++nextId), author: 'you', at_ms: now(), text, reasoning: '', attachments } });
+	// The person's tags say who the reply is passed to. A bot's message is answered when asked.
+	s.passTo = from ? (from.back ? [from.bot] : []) : tagged(text, bots.filter((x) => x.id !== b.id));
+	s.wantsBack = from ? false : /\bback\b/i.test(text);
+	const sender = from ? { bot: from.bot, name: from.name, look: from.look } : null;
+	patch(session, { op: 'push', item: { kind: 'message', id: String(++nextId), author: 'you', from: sender, at_ms: now(), text, reasoning: '', attachments } });
 	setState(session, 'thinking');
 	const first = fresh('m');
 	const thoughts = ['The question is ', 'where the reconnect ', 'logic lives, ', 'so search for it first.'];
 	schedule(session, [
-		[400, () => patch(session, { op: 'push', item: { kind: 'message', id: first, author: 'bot', at_ms: now(), text: '', reasoning: '', attachments: [] } })],
+		[400, () => patch(session, { op: 'push', item: { kind: 'message', id: first, author: 'bot', from: null, at_ms: now(), text: '', reasoning: '', attachments: [] } })],
 		...thoughts.map((delta): [number, () => void] => [200, () => patch(session, { op: 'append_reasoning', id: first, delta })]),
 		[200, () => patch(session, { op: 'append_text', id: first, delta: `${acknowledge(attachments)}Let me look at the code first.` })],
 		...finishSteps(session)
@@ -2567,7 +2615,7 @@ function startTrialTurn(trial: string, message: string) {
 	const s = sessions[trial];
 	const t = trials[trial];
 	const firstTurn = !s.items.some((i) => i.kind === 'message');
-	patch(trial, { op: 'push', item: { kind: 'message', id: fresh('m'), author: 'you', at_ms: now(), text: message, reasoning: '', attachments: [] } });
+	patch(trial, { op: 'push', item: { kind: 'message', id: fresh('m'), author: 'you', from: null, at_ms: now(), text: message, reasoning: '', attachments: [] } });
 	setState(trial, 'thinking');
 	const reply = fresh('m');
 	const answer = `${trialOpening(t.name, t.role, instructions[trial] ?? '')}\n\nYou asked: "${message}". The demo has no model behind it, so this is as far as the answer goes.`;
@@ -2576,7 +2624,7 @@ function startTrialTurn(trial: string, message: string) {
 	for (let i = 0; i < words.length; i += 3) chunks.push(words.slice(i, i + 3).join(''));
 	const thoughts = ['Read the role ', 'and the instructions ', 'before answering.'];
 	const reasoning: [number, () => void][] = [
-		[400, () => patch(trial, { op: 'push', item: { kind: 'message', id: reply, author: 'bot', at_ms: now(), text: '', reasoning: '', attachments: [] } })],
+		[400, () => patch(trial, { op: 'push', item: { kind: 'message', id: reply, author: 'bot', from: null, at_ms: now(), text: '', reasoning: '', attachments: [] } })],
 		...thoughts.map((delta): [number, () => void] => [350, () => patch(trial, { op: 'append_reasoning', id: reply, delta })])
 	];
 	const rest = (): [number, () => void][] => [

@@ -139,6 +139,14 @@ Once you have more than a handful of bots, put them in groups, one for each proj
 
 Each group is a section of the list that you can fold. A folded group still says how many of its bots are working, stuck or done. Bots waiting on you stay at the top of the list whatever their group, so a request is never out of sight. Drag a group's heading to move it, and point at the heading to rename it, delete it or start a new bot in it. Deleting a group keeps its bots. **Find** also searches by a group's name.
 
+### Have bots work together
+
+Tag another bot in a message and the bot you are writing to may pass its work on to it. Type `@` in the message box and choose a bot from the list, or keep typing its name: "Write a poem about goats and have @Fern edit it after."
+
+When the first bot's reply starts a line with `@Fern`, Mosspit puts the whole reply into Fern's own conversation as a message from that bot, and Fern starts on it. If Fern is busy, the message waits there until Fern has finished, and you can remove it while it waits. Fern can send its work back the same way, and otherwise its reply stays in its conversation for you to read. Each conversation shows what was passed and to whom, and the names open the other bot's conversation.
+
+A bot can pass work only to the bots you tagged, and back to the bot that sent it. For one request each bot passes to another only once, so two bots never keep answering each other. Send another message to go round again.
+
 ### Look at what Hermes already has
 
 A Hermes backend gets its own section in the list on the left. It holds the server's own conversations, from wherever they started. Open one to read it, and press **Continue in Mosspit** to carry on with a copy here. The original stays where it is.

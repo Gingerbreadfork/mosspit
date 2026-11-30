@@ -22,7 +22,9 @@ use crate::backend::{
     Secret, Turn, TurnRequest,
 };
 use crate::cost::{Cost, CostTotal, Price, PriceTable, format_usd, format_usd_exact};
-use crate::event::{BackendEvent, EndReason, Envelope, RequestKind, RequestOutcome, Usage};
+use crate::event::{
+    BackendEvent, EndReason, Envelope, NotPassed, RequestKind, RequestOutcome, Sender, Usage,
+};
 use crate::handover;
 use crate::identity::{checked_instructions, checked_role, tidy_instructions, tidy_role};
 use crate::ids::{
@@ -33,7 +35,9 @@ use crate::interview::{
 };
 use crate::keys::{KeyError, KeyStore};
 use crate::log::{self, ErrorKind, Failure};
+use crate::mention;
 use crate::notify::Moment;
+use crate::pass::{self, MAX_PASSES, Peer};
 use crate::reveal::reveal;
 use crate::run_state::{Input, RunState, RunTracker};
 use crate::schedule::describe;
@@ -43,7 +47,7 @@ use crate::store::{
     SessionRecord, Store, StoreError, StoredEvent, UsageRecord, WaitingRecord, WaitingStage,
 };
 use crate::thread::{
-    Author, LastTurn, ThreadBuilder, ThreadItem, ThreadPatch, TurnOutcome, TurnSummary,
+    Author, LastTurn, SenderView, ThreadBuilder, ThreadItem, ThreadPatch, TurnOutcome, TurnSummary,
     WaitingState, WaitingView, id_of, item_seq, project,
 };
 use crate::view::{
@@ -74,6 +78,7 @@ pub const CODEX_PRICE_KEY: &str = "codex";
 pub const CLAUDE_PRICE_KEY: &str = "claude-code";
 const TRIAL_ATTACHMENTS: &str = "Attachments can't be added while trying out a bot.";
 const JOINED_EDIT: &str = "This turn started from more than one message, so it can't be edited. Send a new message instead.";
+const PASSED_REDO: &str = "This turn answered another bot's message, so it can't be sent again or edited. Send a new message instead.";
 
 /// Receives every change the UI should draw.
 pub trait Sink: Send + Sync {
@@ -338,7 +343,8 @@ struct Live {
     last_seq: u64,
     since_ms: i64,
     detail: Option<String>,
-    /// The person's messages that have not reached the conversation yet, oldest first.
+    /// The messages that have not reached the conversation yet, oldest first: the person's,
+    /// and those other bots passed on.
     waiting: Vec<Waiting>,
     /// Rises with every change to `waiting`, so the UI can skip an older list.
     waiting_rev: u64,
@@ -362,6 +368,8 @@ struct Live {
     failure: Option<Failure>,
     /// What the backend said the running turn cost, until its usage arrives.
     charged: Option<crate::cost::Micros>,
+    /// The bots the last turn was told it may pass to, by the names it was told.
+    told: Vec<(BotId, String)>,
 }
 
 impl Live {
@@ -397,13 +405,14 @@ impl Live {
             adapter: None,
             failure: None,
             charged: None,
+            told: Vec::new(),
         };
         state.last_turn = last_turn_view(&state);
         state
     }
 }
 
-/// A message from the person that has not reached the conversation yet.
+/// A message that has not reached the conversation yet.
 struct Waiting {
     id: i64,
     text: String,
@@ -414,6 +423,9 @@ struct Waiting {
     after_tool: bool,
     /// True while the message is on its way to the run.
     sending: bool,
+    /// The bot that passed it on. Such a message always waits for the next turn, which it
+    /// starts alone, and never goes back to the composer.
+    from: Option<Sender>,
 }
 
 impl From<WaitingRecord> for Waiting {
@@ -426,6 +438,7 @@ impl From<WaitingRecord> for Waiting {
             stage: record.stage,
             after_tool: record.after_tool,
             sending: false,
+            from: record.from,
         }
     }
 }
@@ -1422,7 +1435,7 @@ impl Engine {
             _ => Vec::new(),
         };
         let opening;
-        let (messages, landing, redo) = {
+        let (messages, landing, redo, first_from) = {
             let mut live = lock(&self.inner.live);
             let state = live
                 .get_mut(session)
@@ -1439,6 +1452,10 @@ impl Engine {
                     let flush = self.queue(session, state, text, draft)?;
                     return Ok(Begun::Waiting { flush });
                 }
+                Outgoing::Passed(text, from) if busy => {
+                    self.hold_passed(session, state, text, from)?;
+                    return Ok(Begun::Waiting { flush: false });
+                }
                 Outgoing::Waiting => {
                     if !state.carry {
                         return Ok(Begun::Nothing);
@@ -1448,16 +1465,32 @@ impl Engine {
                     if state.tracker.active() || state.waiting.is_empty() {
                         return Ok(Begun::Nothing);
                     }
-                    let messages = state
-                        .waiting
+                    // A message from another bot starts a turn alone. The person's messages
+                    // before the next one from a bot go together.
+                    let take = match state.waiting.first() {
+                        Some(first) if first.from.is_some() => 1,
+                        _ => state
+                            .waiting
+                            .iter()
+                            .take_while(|w| w.from.is_none())
+                            .count(),
+                    };
+                    let chosen = &state.waiting[..take];
+                    let messages = chosen
                         .iter()
                         .map(|w| (w.text.clone(), w.attachments.clone()))
                         .collect();
-                    let ids = state.waiting.iter().map(|w| w.id).collect();
-                    (messages, ids, None)
+                    let ids = chosen.iter().map(|w| w.id).collect();
+                    (messages, ids, None, chosen[0].from.clone())
                 }
                 _ if busy => return Err(EngineError::Busy),
-                Outgoing::New(text) => (vec![(text.to_owned(), draft)], Vec::new(), None),
+                Outgoing::New(text) => (vec![(text.to_owned(), draft)], Vec::new(), None, None),
+                Outgoing::Passed(text, from) => (
+                    vec![(text.to_owned(), Vec::new())],
+                    Vec::new(),
+                    None,
+                    Some(from.clone()),
+                ),
                 Outgoing::Again | Outgoing::Edited(..) => {
                     let edit = matches!(outgoing, Outgoing::Edited(..));
                     let turn = state.thread.last_turn().ok_or_else(|| {
@@ -1467,6 +1500,9 @@ impl Engine {
                             "There is no message to send again yet.".into()
                         })
                     })?;
+                    if turn.from.is_some() {
+                        return Err(EngineError::Invalid(PASSED_REDO.into()));
+                    }
                     let joined = state.thread.last_joined().to_vec();
                     if edit && !joined.is_empty() {
                         return Err(EngineError::Invalid(JOINED_EDIT.into()));
@@ -1489,20 +1525,44 @@ impl Engine {
                     // Every message that started the turn goes again, each as it was.
                     let mut messages = vec![message];
                     messages.extend(joined);
-                    (messages, Vec::new(), Some(redo))
+                    (messages, Vec::new(), Some(redo), None)
                 }
             }
         };
         let (first, first_attachments) = messages.first().cloned().unwrap_or_default();
+        let person: Vec<&str> = messages
+            .iter()
+            .skip(usize::from(first_from.is_some()))
+            .map(|(text, _)| text.as_str())
+            .collect();
+        let bots = if person.iter().any(|text| text.contains('@')) {
+            self.named_bots()?
+        } else {
+            Vec::new()
+        };
+        let peers = self.peers_of(&Self::pass_set(
+            &record,
+            first_from.as_ref(),
+            &person,
+            &bots,
+        ))?;
         // Read before anything is stored, so a file that can't be read changes nothing.
         let mut parts = Vec::new();
         let mut images = Vec::new();
-        for (text, attachments) in &messages {
-            let (text, found) = self.expand(text, attachments)?;
+        for (index, (text, attachments)) in messages.iter().enumerate() {
+            let (mut text, found) = self.expand(text, attachments)?;
+            if index == 0
+                && let Some(from) = &first_from
+            {
+                text = self.passed_text(from, &who.name, &text, &peers)?;
+            }
             if !text.is_empty() {
                 parts.push(text);
             }
             images.extend(found);
+        }
+        if first_from.is_none() && !peers.is_empty() {
+            parts.push(pass::tagged_note(&passing::peer_list(&peers)));
         }
         let instructions = self.instructions_for(&record, &who, opening)?;
         let codex = self.codex_run(&record)?;
@@ -1564,6 +1624,7 @@ impl Engine {
         let message = BackendEvent::UserMessage {
             text: first.clone(),
             attachments: first_attachments.clone(),
+            from: first_from,
         };
         let joined = (messages.len() > 1).then(|| BackendEvent::Interjected {
             texts: messages[1..].iter().map(|(text, _)| text.clone()).collect(),
@@ -1594,6 +1655,12 @@ impl Engine {
         // A message sent again or edited never came from the draft, so the draft stays.
         if matches!(outgoing, Outgoing::New(_)) {
             self.inner.store.set_draft(session, "")?;
+        }
+        if let Some(state) = lock(&self.inner.live).get_mut(session) {
+            state.told = peers
+                .iter()
+                .map(|b| (b.id.clone(), b.name.clone()))
+                .collect();
         }
         self.transition(session, Input::Submitted)?;
 
@@ -1644,8 +1711,9 @@ impl Engine {
     }
 
     /// Keeps a message sent while a turn runs, and says whether it can go to the run now.
-    /// Once one message is held, the ones after it are held too, so their order holds.
-    /// Hermes can't take an image into a running turn, so a message with one is held.
+    /// Once one of the person's messages is held, the ones after it are held too, so their
+    /// order holds. Hermes can't take an image into a running turn, so a message with one is
+    /// held.
     fn queue(
         &self,
         session: &SessionId,
@@ -1657,13 +1725,16 @@ impl Engine {
         let held = state.carry
             || state.steer == Some(false)
             || images
-            || state.waiting.iter().any(|w| w.stage == WaitingStage::Held);
+            || state
+                .waiting
+                .iter()
+                .any(|w| w.stage == WaitingStage::Held && w.from.is_none());
         // Held messages go out together as the next turn, so their images count together.
         if held && images {
             let mut together: Vec<Attachment> = state
                 .waiting
                 .iter()
-                .filter(|w| w.stage == WaitingStage::Held)
+                .filter(|w| w.stage == WaitingStage::Held && w.from.is_none())
                 .flat_map(|w| w.attachments.iter().cloned())
                 .collect();
             together.extend(attachments.iter().cloned());
@@ -1693,9 +1764,34 @@ impl Engine {
             stage,
             after_tool: false,
             sending: false,
+            from: None,
         });
         self.send_waiting(session, state);
         Ok(stage == WaitingStage::Queued && state.turn.is_some())
+    }
+
+    /// Keeps another bot's message for the next turn. It never goes to the running turn.
+    fn hold_passed(
+        &self,
+        session: &SessionId,
+        state: &mut Live,
+        text: &str,
+        from: &Sender,
+    ) -> Result<(), EngineError> {
+        let at_ms = self.now();
+        let id = self.inner.store.add_passed(session, text, from, at_ms)?;
+        state.waiting.push(Waiting {
+            id,
+            text: text.to_owned(),
+            attachments: Vec::new(),
+            at_ms,
+            stage: WaitingStage::Held,
+            after_tool: false,
+            sending: false,
+            from: Some(from.clone()),
+        });
+        self.send_waiting(session, state);
+        Ok(())
     }
 
     /// Refuses a message that would make the held messages, which go out together as the
@@ -1712,7 +1808,7 @@ impl Engine {
         let held = state
             .waiting
             .iter()
-            .filter(|w| w.stage == WaitingStage::Held)
+            .filter(|w| w.stage == WaitingStage::Held && w.from.is_none())
             .map(|w| (w.text.as_str(), w.attachments.as_slice()));
         for (text, attachments) in held.chain([(text, attachments)]) {
             let (text, found) = self.expand(text, attachments)?;
@@ -1741,7 +1837,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Removes a held message before it is sent.
+    /// Removes a held message before it is sent, the person's or another bot's.
     pub fn remove_waiting(&self, session: &SessionId, id: &str) -> Result<(), EngineError> {
         let mut live = lock(&self.inner.live);
         let state = live
@@ -2271,7 +2367,7 @@ impl Engine {
 
     /// Loads a session whose stored state says a turn was running, unless it is live already.
     /// A turn still open is kept for `pick_up`. One that had ended is settled at rest, and only
-    /// then do its waiting messages go back to the composer.
+    /// then do the person's waiting messages go back to the composer.
     fn restore(&self, record: &SessionRecord) -> Result<(), EngineError> {
         let _restoring = lock(&self.inner.restoring);
         if lock(&self.inner.live).contains_key(&record.id) {
@@ -2312,11 +2408,9 @@ impl Engine {
             let resting = tracker.state();
             store.set_session_state(&session, resting, self.now())?;
             store.close_turn(&session)?;
-            self.return_stored(&session, &waiting)?;
+            let passed = self.return_persons(&session, waiting)?;
             let tracker = RunTracker::at_rest(resting);
-            let mut state = Live::new(name, record, kind, tracker, &events, Vec::new());
-            state.run = self.run_info(record);
-            lock(&self.inner.live).insert(session, state);
+            self.load_at_rest(record, name, kind, tracker, &events, passed);
             return Ok(());
         }
         let mut state = Live::new(name, record, kind, tracker, &events, waiting);
@@ -2564,12 +2658,22 @@ impl Engine {
                         _ => {}
                     }
                     let answered = matches!(envelope.event, BackendEvent::RequestClosed { .. });
+                    // A turn the person asked to stop passes nothing on, however it ended.
+                    let completed = envelope.event
+                        == (BackendEvent::TurnEnded {
+                            reason: EndReason::Completed,
+                        })
+                        && !self.asked_to_stop(&session);
                     let stored = self.ingest_at(&session, &envelope.event, envelope.remote_seq);
                     if let Err(error) = stored {
                         self.fail_turn(&session, &error.to_string(), Failure::of_engine(&error));
                         break;
                     }
                     if !self.turn_active(&session) {
+                        // Passed on before the next turn starts, while this one is the last.
+                        if completed {
+                            self.pass_on(&session).await;
+                        }
                         self.carry_on(&session, &backend);
                         break;
                     }
@@ -2664,7 +2768,7 @@ impl Engine {
             store.close_open_requests(session, RequestOutcome::Withdrawn, at_ms)?;
         }
 
-        let (new_state, turn, pending_changed, moments, run_end) = {
+        let (new_state, turn, pending_changed, moments, run_end, kick) = {
             let mut live = lock(&self.inner.live);
             let Some(state) = live.get_mut(session) else {
                 return Ok(());
@@ -2729,10 +2833,10 @@ impl Engine {
                     log::turn_stuck(session, state.kind, failure);
                 }
             }
-            let returned = if ended {
+            let (returned, kick) = if ended {
                 self.after_turn(session, state, event, asked_to_stop, &mut patches)?
             } else {
-                None
+                (None, false)
             };
             let last_turn = last_turn_view(state);
             if last_turn != state.last_turn {
@@ -2777,6 +2881,7 @@ impl Engine {
                 pending_changed,
                 moments,
                 run_end,
+                kick,
             )
         };
 
@@ -2863,6 +2968,9 @@ impl Engine {
         if let Some((outcome, reason)) = run_end {
             self.run_ended(session, outcome, &reason)?;
         }
+        if kick {
+            self.carry_on_soon(session);
+        }
         Ok(())
     }
 
@@ -2882,8 +2990,9 @@ impl Engine {
     }
 
     /// Settles the waiting messages of a turn that has just ended. After a normal end they
-    /// start the next turn. Otherwise they go back to the composer, and what went back is
-    /// returned for the UI.
+    /// start the next turn. Otherwise the person's go back to the composer, and what went
+    /// back is returned for the UI, while other bots' messages start the next turn. Also says
+    /// whether that turn has to be started here, since nothing else will.
     fn after_turn(
         &self,
         session: &SessionId,
@@ -2891,9 +3000,9 @@ impl Engine {
         event: &BackendEvent,
         asked_to_stop: bool,
         patches: &mut Vec<ThreadPatch>,
-    ) -> Result<Option<Returned>, EngineError> {
+    ) -> Result<(Option<Returned>, bool), EngineError> {
         if state.waiting.is_empty() {
-            return Ok(None);
+            return Ok((None, false));
         }
         let normal = !asked_to_stop
             && matches!(
@@ -2903,7 +3012,9 @@ impl Engine {
                 }
             );
         if !normal {
-            return self.return_waiting(session, state).map(Some);
+            let returned = self.return_waiting(session, state)?;
+            state.carry = !state.waiting.is_empty();
+            return Ok((returned, state.carry));
         }
         state.carry = true;
         if let Some(turn) = state.thread.last_turn() {
@@ -2923,19 +3034,21 @@ impl Engine {
             .store
             .set_waiting_stage(&ids, WaitingStage::Held)?;
         patches.push(waiting_patch(state));
-        Ok(None)
+        Ok((None, false))
     }
 
-    /// Puts every waiting message back in the composer, ahead of the draft, and returns
-    /// what went back. The caller tells the UI.
+    /// Puts the person's waiting messages back in the composer, ahead of the draft, and
+    /// returns what went back, if anything did. The caller tells the UI. Messages other bots
+    /// passed on stay waiting.
     fn return_waiting(
         &self,
         session: &SessionId,
         state: &mut Live,
-    ) -> Result<Returned, EngineError> {
+    ) -> Result<Option<Returned>, EngineError> {
         let records: Vec<WaitingRecord> = state
             .waiting
             .iter()
+            .filter(|w| w.from.is_none())
             .map(|w| WaitingRecord {
                 id: w.id,
                 session: session.clone(),
@@ -2944,12 +3057,15 @@ impl Engine {
                 stage: w.stage,
                 after_tool: w.after_tool,
                 at_ms: w.at_ms,
+                from: None,
             })
             .collect();
+        if records.is_empty() {
+            return Ok(None);
+        }
         let returned = self.return_stored(session, &records)?;
-        state.waiting.clear();
-        state.carry = false;
-        Ok(returned)
+        state.waiting.retain(|w| w.from.is_some());
+        Ok(Some(returned))
     }
 
     /// Lets go of stored waiting messages and puts their text ahead of the stored draft,
@@ -3343,13 +3459,17 @@ impl Engine {
                 );
             }
             Ok(_) => {}
+            // Other bots' messages stay waiting for the end of the next turn.
             Err(_) => {
                 let mut live = lock(&self.inner.live);
                 let Some(state) = live.get_mut(session) else {
                     return;
                 };
                 state.unannounced = None;
-                if let Ok(Returned { text, attachments }) = self.return_waiting(session, state) {
+                state.carry = false;
+                if let Ok(Some(Returned { text, attachments })) =
+                    self.return_waiting(session, state)
+                {
                     self.send_waiting(session, state);
                     self.inner.sink.send(ViewUpdate::Returned {
                         session: session.clone(),
@@ -3359,6 +3479,33 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// Starts the next turn with the messages that wait, from a task of its own, for a
+    /// session no running turn will carry on from.
+    fn carry_on_soon(&self, session: &SessionId) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            if let Some(state) = lock(&self.inner.live).get_mut(session) {
+                state.carry = false;
+            }
+            return;
+        };
+        let engine = self.clone();
+        let session = session.clone();
+        runtime.spawn(async move {
+            let backend = match engine.session_record(&session) {
+                Ok(record) => engine.session_backend(&record).await,
+                Err(error) => Err(error),
+            };
+            match backend {
+                Ok(backend) => engine.carry_on(&session, &backend),
+                Err(_) => {
+                    if let Some(state) = lock(&engine.inner.live).get_mut(&session) {
+                        state.carry = false;
+                    }
+                }
+            }
+        });
     }
 
     /// Applies an input that isn't a stored event, such as a stop request.
@@ -3470,6 +3617,12 @@ impl Engine {
         self.ingest(session, &event)
     }
 
+    fn asked_to_stop(&self, session: &SessionId) -> bool {
+        lock(&self.inner.live).get(session).is_some_and(|state| {
+            state.tracker.stopping() || state.tracker.state() == RunState::StopUnconfirmed
+        })
+    }
+
     fn stopping(&self, session: &SessionId) -> bool {
         lock(&self.inner.live)
             .get(session)
@@ -3502,15 +3655,52 @@ impl Engine {
         let name = self.who(&record)?.name;
         let kind = self.backend_record(&record.backend)?.kind;
         let events = self.inner.store.events_after(session, 0, usize::MAX)?;
-        // No turn runs in a session loaded at rest, so nothing it kept can still go out.
-        self.return_stored(session, &self.inner.store.waiting(session)?)?;
+        // No turn runs in a session loaded at rest, so nothing the person sent can still go
+        // out with one.
+        let passed = self.return_persons(session, self.inner.store.waiting(session)?)?;
         let tracker = RunTracker::at_rest(record.state);
-        let mut state = Live::new(name, &record, kind, tracker, &events, Vec::new());
-        state.run = self.run_info(&record);
-        lock(&self.inner.live)
-            .entry(session.clone())
-            .or_insert(state);
+        self.load_at_rest(&record, name, kind, tracker, &events, passed);
         Ok(())
+    }
+
+    /// Puts the person's waiting messages back in the composer and returns those other bots
+    /// passed on, which stay waiting.
+    fn return_persons(
+        &self,
+        session: &SessionId,
+        waiting: Vec<WaitingRecord>,
+    ) -> Result<Vec<WaitingRecord>, EngineError> {
+        let (passed, persons): (Vec<_>, Vec<_>) =
+            waiting.into_iter().partition(|w| w.from.is_some());
+        self.return_stored(session, &persons)?;
+        Ok(passed)
+    }
+
+    /// Makes a session at rest live, unless it is already. Messages other bots passed on
+    /// start the next turn straight away.
+    fn load_at_rest(
+        &self,
+        record: &SessionRecord,
+        name: String,
+        kind: BackendKind,
+        tracker: RunTracker,
+        events: &[StoredEvent],
+        passed: Vec<WaitingRecord>,
+    ) {
+        let carry = !passed.is_empty();
+        let mut state = Live::new(name, record, kind, tracker, events, passed);
+        state.run = self.run_info(record);
+        state.carry = carry;
+        let inserted = match lock(&self.inner.live).entry(record.id.clone()) {
+            std::collections::hash_map::Entry::Occupied(_) => false,
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(state);
+                true
+            }
+        };
+        if inserted && carry {
+            self.carry_on_soon(&record.id);
+        }
     }
 
     /// The adapter a session's turns go through: its backend, aimed at its Hermes bot.
@@ -3924,8 +4114,8 @@ fn live_view(live: Option<&Live>, kind: BackendKind) -> LiveView {
     }
 }
 
-/// What a send carries: a new message, the last one again, the last one changed, or the
-/// messages that waited on the turn that just ended.
+/// What a send carries: a new message, the last one again, the last one changed, the
+/// messages that waited on the turn that just ended, or another bot's reply passed on.
 #[derive(Clone, Copy)]
 enum Outgoing<'a> {
     New(&'a str),
@@ -3933,6 +4123,7 @@ enum Outgoing<'a> {
     /// The new text, and the attachments to send in place of the message's own when given.
     Edited(&'a str, Option<&'a [AttachmentId]>),
     Waiting,
+    Passed(&'a str, &'a Sender),
 }
 
 /// Messages put back in the composer: their text, and the draft's attachments after theirs
@@ -4056,7 +4247,9 @@ fn last_turn_view(state: &Live) -> LastTurn {
     let Some(turn) = state.thread.last_turn() else {
         return LastTurn::default();
     };
-    let at_rest = !state.tracker.active() && !state.carry && state.waiting.is_empty();
+    // A turn that answered another bot's message is that bot's to start, not the person's.
+    let at_rest =
+        !state.tracker.active() && !state.carry && state.waiting.is_empty() && turn.from.is_none();
     let allowed = |edit| at_rest && plan(state, turn, edit).is_ok();
     LastTurn {
         try_again: allowed(false),
@@ -4410,6 +4603,7 @@ fn waiting_views(state: &Live) -> Vec<WaitingView> {
                     WaitingState::Sent
                 }
             },
+            from: waiting.from.as_ref().map(SenderView::from),
         })
         .collect()
 }
@@ -4676,6 +4870,9 @@ mod group_tests;
 mod groups;
 mod local;
 mod moving;
+#[cfg(test)]
+mod pass_tests;
+mod passing;
 pub use acp::{AcpSetup, AgentLaunch, AgentLauncherFor};
 pub use claude::{ClaudeLauncherFor, ClaudeSetup};
 pub use codex::CodexSetup;

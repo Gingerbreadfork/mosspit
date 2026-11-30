@@ -7,7 +7,7 @@ use mosspit_core::ids::{AttachmentId, BackendId, BotId, GroupId, RequestId, Sess
 use mosspit_core::run_state::RunState;
 use mosspit_core::store::Density;
 use mosspit_core::thread::{
-    Author, LastTurn, RequestView, ThreadItem, ThreadPatch, WaitingState, WaitingView,
+    Author, LastTurn, RequestView, SenderView, ThreadItem, ThreadPatch, WaitingState, WaitingView,
 };
 use mosspit_core::view::{BotView, ConversationView, GroupView, PendingView, ViewUpdate};
 
@@ -25,6 +25,7 @@ fn thread_update_uses_the_type_kind_and_op_tags() {
                     text: "Hello".into(),
                     reasoning: String::new(),
                     attachments: Vec::new(),
+                    from: None,
                 },
             },
             ThreadPatch::AppendText {
@@ -155,6 +156,7 @@ fn waiting_messages_and_returned_text_use_their_tags() {
         attachments: Vec::new(),
         at_ms: 5,
         state: WaitingState::Held,
+        from: None,
     }];
     let update = ViewUpdate::Waiting {
         session: SessionId::new("s1"),
@@ -170,6 +172,7 @@ fn waiting_messages_and_returned_text_use_their_tags() {
     let patch = serde_json::to_value(ThreadPatch::Waiting { waiting, rev: 4 }).unwrap();
     assert_eq!(patch["op"], "waiting");
     assert_eq!(patch["waiting"][0]["text"], "Also check the tests");
+    assert!(patch["waiting"][0]["from"].is_null());
 
     let returned = ViewUpdate::Returned {
         session: SessionId::new("s1"),
@@ -273,4 +276,68 @@ fn pending_view_names_the_conversation_and_the_bot() {
 fn answer_uses_a_type_tag() {
     let json = serde_json::to_value(Answer::AllowOnce).unwrap();
     assert_eq!(json, serde_json::json!({ "type": "allow_once" }));
+}
+
+fn reed() -> SenderView {
+    SenderView {
+        bot: BotId::new("reed"),
+        name: "Reed".into(),
+        look: "reed-face".into(),
+    }
+}
+
+#[test]
+fn a_message_from_another_bot_and_a_pass_use_their_fields_and_kinds() {
+    let items = vec![
+        ThreadItem::Message {
+            id: "1".into(),
+            author: Author::You,
+            at_ms: 5,
+            text: "A poem".into(),
+            reasoning: String::new(),
+            attachments: Vec::new(),
+            from: Some(reed()),
+        },
+        ThreadItem::Passed {
+            id: "4".into(),
+            at_ms: 9,
+            to: reed(),
+            held: true,
+        },
+    ];
+    let json = serde_json::to_value(&items).unwrap();
+
+    assert_eq!(json[0]["kind"], "message");
+    assert_eq!(json[0]["author"], "you");
+    assert_eq!(
+        json[0]["from"],
+        serde_json::json!({ "bot": "reed", "name": "Reed", "look": "reed-face" })
+    );
+    assert_eq!(
+        json[1],
+        serde_json::json!({
+            "kind": "passed",
+            "id": "4",
+            "at_ms": 9,
+            "to": { "bot": "reed", "name": "Reed", "look": "reed-face" },
+            "held": true,
+        })
+    );
+}
+
+#[test]
+fn a_waiting_message_from_another_bot_names_it() {
+    let waiting = WaitingView {
+        id: "8".into(),
+        text: "A poem".into(),
+        attachments: Vec::new(),
+        at_ms: 6,
+        state: WaitingState::Held,
+        from: Some(reed()),
+    };
+    let json = serde_json::to_value(&waiting).unwrap();
+    assert_eq!(json["from"]["name"], "Reed");
+    assert_eq!(json["from"]["bot"], "reed");
+    assert_eq!(json["from"]["look"], "reed-face");
+    assert_eq!(json["state"], "held");
 }

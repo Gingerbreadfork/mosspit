@@ -74,6 +74,7 @@ fn events(turns: usize) -> Vec<BackendEvent> {
         out.push(BackendEvent::UserMessage {
             text: format!("Can you look into the upload worker again? This is message {turn}."),
             attachments: Vec::new(),
+            from: None,
         });
         out.push(BackendEvent::TurnStarted);
         if turn % 3 == 1 {

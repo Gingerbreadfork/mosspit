@@ -420,6 +420,7 @@
 			onstop={stop}
 			onedit={() => (schedule ? openSchedule(schedule) : (dialog = 'edit'))}
 			onnew={startFromThread}
+			onopenbot={(id) => choose(id)}
 			ontoggleinspector={() => (inspectorChoice = !inspectorOpen)}
 		/>
 	{:else}

@@ -169,11 +169,7 @@ async fn a_move_between_backends_that_keep_sessions_hands_the_conversation_over_
             .text
             .contains("The person: Hello\n\nYou: Hi there\n\n")
     );
-    assert!(
-        sent[0]
-            .text
-            .ends_with("The person's new message follows.]\n\nNext")
-    );
+    assert!(sent[0].text.ends_with("The new message follows.]\n\nNext"));
     assert_eq!(sent[0].text.matches("Hi there").count(), 1);
     assert!(
         !sent[0].text.contains("Now on"),
@@ -556,6 +552,7 @@ async fn a_long_conversation_is_handed_over_in_part() {
         let said = BackendEvent::UserMessage {
             text: format!("Question {n} {}", "q".repeat(1_500)),
             attachments: Vec::new(),
+            from: None,
         };
         store.append_event(&session, None, &said, 1).unwrap();
         let answered = text(&format!("Answer {n} {}", "a".repeat(1_500)));

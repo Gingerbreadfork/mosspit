@@ -732,6 +732,7 @@ fn what_each_backend_allows_for_the_last_turn() {
         start: 7,
         text: "Hi".into(),
         attachments: Vec::new(),
+        from: None,
         accepted,
         outcome,
         tools: 0,

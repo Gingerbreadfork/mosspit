@@ -32,6 +32,9 @@
 	--control: #646e6b;
 	--control-dock: #7d6e50;
 	--hover: #1a1e1f;
+	/* A bot's tag in running text. */
+	--tag: #1e383d;
+	--tag-ink: #a5dde5;
 	/* How strongly key hints show against the text around them. */
 	--hint: 60%;
 }
@@ -60,6 +63,8 @@
 	--control: #7f8985;
 	--control-dock: #8f5c0e;
 	--hover: #eef0ef;
+	--tag: #dbeef1;
+	--tag-ink: #125a65;
 	--hint: 80%;
 }
 

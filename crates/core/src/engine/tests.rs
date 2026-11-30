@@ -145,7 +145,8 @@ fn item_id(item: &ThreadItem) -> &str {
         ThreadItem::Message { id, .. }
         | ThreadItem::Tools { id, .. }
         | ThreadItem::Usage { id, .. }
-        | ThreadItem::Note { id, .. } => id,
+        | ThreadItem::Note { id, .. }
+        | ThreadItem::Passed { id, .. } => id,
     }
 }
 
@@ -299,7 +300,7 @@ impl Rig {
     }
 
     /// Adds a scripted Hermes backend the test feeds by hand, with no bot on it.
-    fn stub_backend(&self, stub: Arc<Stub>, backend: &str) -> BackendId {
+    pub(super) fn stub_backend(&self, stub: Arc<Stub>, backend: &str) -> BackendId {
         let id = BackendId::new(backend);
         self.engine
             .inner
@@ -363,6 +364,7 @@ impl Rig {
                 ThreadItem::Tools { calls, .. } => format!("tools: {}", calls.len()),
                 ThreadItem::Usage { .. } => "usage".to_owned(),
                 ThreadItem::Note { tone, text, .. } => format!("{tone:?} note: {text}"),
+                ThreadItem::Passed { to, held, .. } => format!("passed to {} held {held}", to.name),
             })
             .collect()
     }

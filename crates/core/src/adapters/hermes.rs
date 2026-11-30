@@ -856,6 +856,7 @@ fn transcript_events(rows: &[Value]) -> Vec<TranscriptEvent> {
                     push(BackendEvent::UserMessage {
                         text,
                         attachments: Vec::new(),
+                        from: None,
                     });
                     push(BackendEvent::TurnStarted);
                     open = true;
@@ -3616,6 +3617,7 @@ pub(crate) mod tests {
                 BackendEvent::UserMessage {
                     text: "Remember the word walnut. Reply with just OK.".into(),
                     attachments: Vec::new(),
+                    from: None,
                 },
                 BackendEvent::TurnStarted,
                 BackendEvent::Reasoning {
@@ -3645,6 +3647,7 @@ pub(crate) mod tests {
                 BackendEvent::UserMessage {
                     text: "Which word did I ask you to remember? Reply with just the word.".into(),
                     attachments: Vec::new(),
+                    from: None,
                 },
                 BackendEvent::TurnStarted,
                 BackendEvent::Interjected {
@@ -3697,6 +3700,7 @@ pub(crate) mod tests {
             BackendEvent::UserMessage {
                 text: "Check the logs".into(),
                 attachments: Vec::new(),
+                from: None,
             }
         );
         assert_eq!(

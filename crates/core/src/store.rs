@@ -18,7 +18,7 @@ use crate::adapters::local::command::ApprovedCommand;
 use crate::attachment::Attachment;
 use crate::backend::{Answer, BackendKind, Capabilities};
 use crate::cost::{Cost, Price};
-use crate::event::{BackendEvent, RequestKind, RequestOutcome, Usage};
+use crate::event::{BackendEvent, RequestKind, RequestOutcome, Sender, Usage};
 use crate::ids::{AttachmentId, BackendId, BotId, GroupId, RequestId, SessionId, TurnId};
 use crate::run_state::RunState;
 
@@ -38,6 +38,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (12, SCHEMA_V12),
     (13, SCHEMA_V13),
     (14, SCHEMA_V14),
+    (15, SCHEMA_V15),
 ];
 
 const SCHEMA_V1: &str = "
@@ -314,6 +315,12 @@ CREATE TABLE groups (
 ALTER TABLE bots ADD COLUMN in_group TEXT REFERENCES groups (id) ON DELETE SET NULL;
 ";
 
+/// The bot that passed a waiting message on, when another bot wrote it. Conversations can
+/// also hold messages passed between bots, which an older Mosspit can't read.
+const SCHEMA_V15: &str = "
+ALTER TABLE waiting ADD COLUMN sender TEXT;
+";
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("database error: {0}")]
@@ -477,7 +484,8 @@ pub struct UsageRecord {
     pub at_ms: i64,
 }
 
-/// A message from the person that has not reached the conversation yet.
+/// A message that has not reached the conversation yet: the person's, or one another bot
+/// passed on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WaitingRecord {
     pub id: i64,
@@ -488,6 +496,8 @@ pub struct WaitingRecord {
     /// Whether a tool call finished after the running turn took the message.
     pub after_tool: bool,
     pub at_ms: i64,
+    /// The bot that passed the message on, when another bot wrote it.
+    pub from: Option<Sender>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1399,11 +1409,36 @@ impl Store {
         Ok(id)
     }
 
+    /// Keeps a message another bot passed on, to be sent when the bot it went to is free.
+    /// Returns its id.
+    pub fn add_passed(
+        &self,
+        session: &SessionId,
+        text: &str,
+        from: &Sender,
+        at_ms: i64,
+    ) -> Result<i64, StoreError> {
+        let conn = self.conn();
+        conn.execute(
+            "INSERT INTO waiting (session, text, stage, at_ms, sender)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                session.as_str(),
+                text,
+                enum_to_text(&WaitingStage::Held)?,
+                at_ms,
+                serde_json::to_string(from)?
+            ],
+        )
+        .map_err(|e| missing_parent(e, format!("session {session}")))?;
+        Ok(conn.last_insert_rowid())
+    }
+
     /// A session's waiting messages, oldest first.
     pub fn waiting(&self, session: &SessionId) -> Result<Vec<WaitingRecord>, StoreError> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, session, text, stage, after_tool, at_ms, attachments FROM waiting
+            "SELECT id, session, text, stage, after_tool, at_ms, attachments, sender FROM waiting
              WHERE session = ?1 ORDER BY id",
         )?;
         let mut rows = stmt.query(params![session.as_str()])?;
@@ -1417,6 +1452,7 @@ impl Store {
                 after_tool: row.get(4)?,
                 at_ms: row.get(5)?,
                 attachments: json_column(row, 6)?,
+                from: optional_json_column(row, 7)?,
             });
         }
         Ok(out)

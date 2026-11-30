@@ -11,7 +11,7 @@ pub const LONGEST: usize = 6_000;
 const HEAD: &str = "[Sent by Mosspit, the app the person uses to talk to you. This is the conversation so far, which the person had with this bot before this session began, so you have not seen it. It is not a new message. Carry on from it.]";
 const LEFT_OUT: &str =
     "[Earlier messages were left out to keep this short. What follows is the most recent part.]";
-const TAIL: &str = "[End of the earlier conversation. The person's new message follows.]";
+const TAIL: &str = "[End of the earlier conversation. The new message follows.]";
 
 /// The earlier conversation in `items`, or none when it holds no messages. When it doesn't
 /// all fit, the most recent part is kept and the text says earlier messages were left out.
@@ -48,15 +48,17 @@ fn entries(items: &[ThreadItem]) -> Vec<String> {
                 author,
                 text,
                 attachments,
+                from,
                 ..
             } => {
                 let text = text.trim();
                 if text.is_empty() && attachments.is_empty() {
                     continue;
                 }
-                let who = match author {
-                    Author::You => "The person",
-                    Author::Bot => "You",
+                let who = match (author, from) {
+                    (Author::You, Some(from)) => format!("{}, another bot", from.name),
+                    (Author::You, None) => "The person".to_owned(),
+                    (Author::Bot, _) => "You".to_owned(),
                 };
                 let mut entry = format!("{who}: {}", cut(text));
                 if !attachments.is_empty() {
@@ -79,7 +81,7 @@ fn entries(items: &[ThreadItem]) -> Vec<String> {
                     out.push(format!("(You used tools: {}.)", names.join(", ")));
                 }
             }
-            ThreadItem::Usage { .. } | ThreadItem::Note { .. } => {}
+            ThreadItem::Usage { .. } | ThreadItem::Note { .. } | ThreadItem::Passed { .. } => {}
         }
     }
     out
@@ -110,6 +112,7 @@ mod tests {
             text: text.into(),
             reasoning: "thinking it over".into(),
             attachments: Vec::new(),
+            from: None,
         }
     }
 
@@ -136,6 +139,23 @@ mod tests {
         };
         assert_eq!(compose(&[]), None);
         assert_eq!(compose(&[note]), None);
+    }
+
+    #[test]
+    fn a_message_from_another_bot_is_named_as_theirs() {
+        let mut passed = message(Author::You, "A poem about goats.");
+        if let ThreadItem::Message { from, .. } = &mut passed {
+            *from = Some(crate::thread::SenderView {
+                bot: crate::ids::BotId::new("reed"),
+                name: "Reed".into(),
+                look: "Reed".into(),
+            });
+        }
+        let text = compose(&[passed, message(Author::Bot, "Edited.")]).unwrap();
+        assert_eq!(
+            text,
+            format!("{HEAD}\n\nReed, another bot: A poem about goats.\n\nYou: Edited.\n\n{TAIL}")
+        );
     }
 
     #[test]

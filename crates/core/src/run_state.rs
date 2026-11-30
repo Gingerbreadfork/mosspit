@@ -182,7 +182,9 @@ impl RunTracker {
             | BackendEvent::Charged { .. }
             | BackendEvent::StartedFresh
             | BackendEvent::Continued
-            | BackendEvent::Moved { .. } => {}
+            | BackendEvent::Moved { .. }
+            | BackendEvent::Passed { .. }
+            | BackendEvent::NotPassed { .. } => {}
         }
     }
 

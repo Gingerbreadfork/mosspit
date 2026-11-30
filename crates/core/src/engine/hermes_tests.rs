@@ -141,6 +141,7 @@ fn texts(items: &[ThreadItem]) -> Vec<String> {
                 .join(", "),
             ThreadItem::Usage { .. } => "usage".to_owned(),
             ThreadItem::Note { text, .. } => format!("note: {text}"),
+            ThreadItem::Passed { to, .. } => format!("passed to {}", to.name),
         })
         .collect()
 }

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::attachment::Attachment;
-use crate::ids::{RequestId, ToolCallId};
+use crate::ids::{BotId, RequestId, ToolCallId};
 
 /// Something that happened during a turn.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -15,6 +15,9 @@ pub enum BackendEvent {
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
+        /// The bot that passed this message on, when another bot wrote it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<Sender>,
     },
     TurnStarted,
     /// A piece of the reply.
@@ -117,6 +120,48 @@ pub enum BackendEvent {
         to: String,
         fresh: bool,
     },
+    /// The turn's reply was passed on to another bot. `held` says it waits for that bot to
+    /// finish what it is doing. Written by the engine, never by an adapter.
+    Passed {
+        to: BotId,
+        name: String,
+        look: String,
+        held: bool,
+    },
+    /// The turn's reply was addressed to another bot but not passed on. Written by the
+    /// engine, never by an adapter.
+    NotPassed {
+        why: NotPassed,
+    },
+}
+
+/// The bot a passed message came from, as it was when it was passed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sender {
+    pub bot: BotId,
+    pub name: String,
+    /// The seed of its face, never empty.
+    pub look: String,
+    /// How many passes between bots led to this message.
+    pub passes: u32,
+    /// The bots the sending turn could pass to, so the receiving turn's can be worked out.
+    pub may_pass_to: Vec<BotId>,
+    /// Every pass made for the person's request so far, as the bot that passed and the bot
+    /// it passed to. A bot passes to another only once for a request.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passed: Vec<(BotId, BotId)>,
+}
+
+/// Why a reply addressed to another bot wasn't passed on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NotPassed {
+    /// It has been passed between bots as many times as Mosspit allows.
+    Limit { passes: u32 },
+    /// The bot was deleted.
+    Gone { name: String },
+    /// Delivering it failed.
+    Failed { name: String, reason: String },
 }
 
 fn no_attachments(attachments: &[Vec<Attachment>]) -> bool {

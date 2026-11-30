@@ -21,10 +21,13 @@
 	import Critter from '$lib/critter/Critter.svelte';
 	import { copyText, editingNote, lastMessage, lastReply, tryAgainWarning } from '$lib/last-turn';
 	import { workingHint } from '$lib/composer';
+	import { groupName, sectionOf } from '$lib/groups';
+	import { listed, tagged } from '$lib/mentions';
 	import { ruleInLine } from '$lib/schedules';
 	import { moodOf } from '$lib/types';
 	import { faces } from '$lib/ui.svelte';
 	import EffortMenu from './EffortMenu.svelte';
+	import MentionField from './MentionField.svelte';
 	import ModelMenu from './ModelMenu.svelte';
 	import RequestDock from './RequestDock.svelte';
 	import Transcript from './Transcript.svelte';
@@ -80,6 +83,8 @@
 		onstop: () => void;
 		onedit: () => void;
 		onnew: () => void;
+		/** Shows another bot's conversation. */
+		onopenbot?: (bot: string) => void;
 		ontoggleinspector: () => void;
 	}
 
@@ -102,6 +107,7 @@
 		onstop,
 		onedit,
 		onnew,
+		onopenbot,
 		ontoggleinspector
 	}: Props = $props();
 
@@ -190,8 +196,26 @@
 			(!bot.steers || attachments.some((a) => a.kind === 'image') || (thread?.waiting ?? []).some((w) => w.state === 'held'))
 	);
 
-	// While the bot works, one line says what becomes of a message sent now. At rest there is none.
-	const hint = $derived(editing || !active || bot.stopping ? '' : workingHint(bot.name, held, !!request));
+	/** The bot whose conversation this is. A schedule's run is its schedule's bot's. */
+	const self = $derived(scheduled ? scheduled.view.bot : bot.id);
+	// The bots that can be tagged: every other one, those in this bot's group first. A Hermes
+	// section's conversation has no bot of its own, so nothing can be passed on from it.
+	const taggable = $derived.by(() => {
+		if (kind !== 'bot' && kind !== 'schedule') return [];
+		const own = app.bots.find((b) => b.id === self);
+		const others = app.bots.filter((b) => b.id !== self);
+		const near = (b: BotView) => own !== undefined && own.group !== null && b.group === own.group;
+		return [...others.filter(near), ...others.filter((b) => !near(b))];
+	});
+	const tags = $derived(tagged(editing ? editing.text : draft, taggable));
+	const passHint = $derived.by(() => {
+		const names = tags.map((id) => taggable.find((b) => b.id === id)?.name ?? '');
+		return names.length > 0 ? `${bot.name} can pass its reply to ${listed(names)}.` : '';
+	});
+
+	// One line says what becomes of a message sent now: while the bot works, when it is read,
+	// and otherwise who it may be passed to.
+	const hint = $derived(!editing && active && !bot.stopping ? workingHint(bot.name, held, !!request) : passHint);
 
 	const sendWord = $derived(editing ? 'Send edit' : held ? 'Queue' : 'Send');
 	const canSend = $derived(
@@ -532,6 +556,8 @@
 		waiting={thread?.waiting ?? []}
 		onremove={remove}
 		onopen={(attachment) => (viewing = attachment)}
+		bots={app.bots}
+		{onopenbot}
 	>
 		{#snippet after()}
 			{#if showRow}
@@ -621,16 +647,17 @@
 				onempty={() => composer?.focus()}
 			/>
 			<label class="visually-hidden" for="composer">Message {bot.name}</label>
-			<textarea
+			<MentionField
 				id="composer"
-				bind:this={composer}
+				bind:element={composer}
 				value={editing ? editing.text : draft}
-				oninput={(e) => oninput(e.currentTarget.value)}
-				rows="1"
 				placeholder="Message {bot.name}"
+				bots={taggable}
+				aside={(other) => groupName(sectionOf(other, app.groups), app.groups)}
+				{oninput}
 				onkeydown={oncomposerkeydown}
 				{onpaste}
-			></textarea>
+			/>
 			<div class="row" class:busy={canStop}>
 				<button type="button" class="ctl" title="Ctrl+O" onclick={pickFiles}>Attach</button>
 				<input
@@ -924,27 +951,6 @@
 
 	.composer:focus-within {
 		border-color: var(--control);
-	}
-
-	textarea {
-		display: block;
-		width: 100%;
-		min-height: var(--line-read);
-		max-height: calc(10 * var(--line-read));
-		padding: 0;
-		overflow-y: auto;
-		resize: none;
-		border: 0;
-		background: none;
-		color: var(--ink);
-		font: inherit;
-		font-size: var(--read);
-		line-height: var(--line-read);
-		outline: none;
-	}
-
-	textarea::placeholder {
-		color: var(--faint);
 	}
 
 	.row {

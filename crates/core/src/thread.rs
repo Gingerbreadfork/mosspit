@@ -7,8 +7,9 @@ use ts_rs::TS;
 
 use crate::attachment::Attachment;
 use crate::backend::{ImagePart, Message, Role};
-use crate::event::{BackendEvent, EndReason, RequestKind, RequestOutcome, Usage};
-use crate::ids::{RequestId, ToolCallId};
+use crate::event::{BackendEvent, EndReason, RequestKind, RequestOutcome, Sender, Usage};
+use crate::ids::{BotId, RequestId, ToolCallId};
+use crate::pass;
 use crate::reveal::reveal;
 use crate::store::StoredEvent;
 
@@ -29,6 +30,9 @@ pub enum ThreadItem {
         reasoning: String,
         /// What the person attached. Always empty for the bot's messages.
         attachments: Vec<Attachment>,
+        /// The bot that wrote this message and passed it on. Its turn answers it, so the
+        /// author is still `You`.
+        from: Option<SenderView>,
     },
     /// Tool calls that ran one after another.
     Tools {
@@ -50,6 +54,33 @@ pub enum ThreadItem {
         tone: Tone,
         text: String,
     },
+    /// The turn's reply was passed on to another bot. `held` says it waits for that bot.
+    Passed {
+        id: String,
+        at_ms: i64,
+        to: SenderView,
+        held: bool,
+    },
+}
+
+/// A bot as a passed message shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SenderView {
+    pub bot: BotId,
+    pub name: String,
+    /// The seed of its face.
+    pub look: String,
+}
+
+impl From<&Sender> for SenderView {
+    fn from(sender: &Sender) -> Self {
+        Self {
+            bot: sender.bot.clone(),
+            name: sender.name.clone(),
+            look: sender.look.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -141,15 +172,16 @@ pub enum ThreadPatch {
     LastTurn {
         last_turn: LastTurn,
     },
-    /// Every message from the person that has not reached the conversation yet. A list with
-    /// a `rev` no higher than one already applied is older and is skipped.
+    /// Every message that has not reached the conversation yet. A list with a `rev` no
+    /// higher than one already applied is older and is skipped.
     Waiting {
         waiting: Vec<WaitingView>,
         rev: u64,
     },
 }
 
-/// A message from the person that has not reached the conversation yet.
+/// A message that has not reached the conversation yet: the person's, or one another bot
+/// passed on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct WaitingView {
@@ -158,6 +190,8 @@ pub struct WaitingView {
     pub attachments: Vec<Attachment>,
     pub at_ms: i64,
     pub state: WaitingState,
+    /// The bot that passed this message on, when another bot wrote it.
+    pub from: Option<SenderView>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -192,6 +226,8 @@ pub struct TurnSummary {
     pub start: u64,
     pub text: String,
     pub attachments: Vec<Attachment>,
+    /// The bot whose message started the turn, when another bot passed it on.
+    pub from: Option<Sender>,
     /// Whether the backend took the turn on. Until then nothing of it exists on the backend.
     pub accepted: bool,
     pub outcome: TurnOutcome,
@@ -240,7 +276,11 @@ impl ThreadBuilder {
         let mut out = Vec::new();
         self.track_turn(event);
         match &event.event {
-            BackendEvent::UserMessage { text, attachments } => {
+            BackendEvent::UserMessage {
+                text,
+                attachments,
+                from,
+            } => {
                 let item = ThreadItem::Message {
                     id,
                     author: Author::You,
@@ -248,6 +288,7 @@ impl ThreadBuilder {
                     text: text.clone(),
                     reasoning: String::new(),
                     attachments: attachments.clone(),
+                    from: from.as_ref().map(SenderView::from),
                 };
                 self.push(&mut out, item);
             }
@@ -360,17 +401,44 @@ impl ThreadBuilder {
                 }
                 self.note(&mut out, id, at_ms, Tone::Quiet, &format!("Now on {to}."));
             }
+            BackendEvent::Passed {
+                to,
+                name,
+                look,
+                held,
+            } => {
+                let item = ThreadItem::Passed {
+                    id,
+                    at_ms,
+                    to: SenderView {
+                        bot: to.clone(),
+                        name: name.clone(),
+                        look: look.clone(),
+                    },
+                    held: *held,
+                };
+                self.push(&mut out, item);
+            }
+            BackendEvent::NotPassed { why } => {
+                self.note(&mut out, id, at_ms, Tone::Quiet, &pass::not_passed(why));
+            }
         }
         out
     }
 
     /// Keeps the summary of the last turn up to date. Tool calls are counted where they are added.
     fn track_turn(&mut self, event: &StoredEvent) {
-        if let BackendEvent::UserMessage { text, attachments } = &event.event {
+        if let BackendEvent::UserMessage {
+            text,
+            attachments,
+            from,
+        } = &event.event
+        {
             self.turns.push(TurnSummary {
                 start: event.seq,
                 text: text.clone(),
                 attachments: attachments.clone(),
+                from: from.clone(),
                 accepted: false,
                 outcome: TurnOutcome::Open,
                 tools: 0,
@@ -428,7 +496,9 @@ impl ThreadBuilder {
             | BackendEvent::Read
             | BackendEvent::Charged { .. }
             | BackendEvent::Continued
-            | BackendEvent::Moved { .. } => {}
+            | BackendEvent::Moved { .. }
+            | BackendEvent::Passed { .. }
+            | BackendEvent::NotPassed { .. } => {}
         }
     }
 
@@ -456,6 +526,7 @@ impl ThreadBuilder {
                 text: text.clone(),
                 reasoning: String::new(),
                 attachments: attachments.get(index).cloned().unwrap_or_default(),
+                from: None,
             };
             self.push(out, item);
         }
@@ -467,6 +538,7 @@ impl ThreadBuilder {
                 text,
                 reasoning,
                 attachments: Vec::new(),
+                from: None,
             };
             self.open_message = Some(self.push(out, item));
         }
@@ -614,7 +686,8 @@ impl ThreadBuilder {
 
     /// Earlier messages to send to a backend that keeps no history. `expand` gives the text
     /// and images a message with attachments is sent as. The person's messages in a row
-    /// become one, a blank line apart, since some servers refuse two in a row.
+    /// become one, a blank line apart, since some servers refuse two in a row. A message
+    /// another bot wrote is marked as theirs.
     pub fn history_with<E>(
         &self,
         mut expand: impl FnMut(&str, &[Attachment]) -> Result<(String, Vec<ImagePart>), E>,
@@ -625,6 +698,7 @@ impl ThreadBuilder {
                 author,
                 text,
                 attachments,
+                from,
                 ..
             } = item
             else {
@@ -637,11 +711,14 @@ impl ThreadBuilder {
                 Author::You => Role::User,
                 Author::Bot => Role::Assistant,
             };
-            let (content, images) = if attachments.is_empty() {
+            let (mut content, images) = if attachments.is_empty() {
                 (text.clone(), Vec::new())
             } else {
                 expand(text, attachments)?
             };
+            if let Some(from) = from {
+                content.insert_str(0, &pass::history_mark(&from.name));
+            }
             match history.last_mut() {
                 Some(last) if role == Role::User && last.role == Role::User => {
                     if !last.content.is_empty() && !content.is_empty() {
@@ -711,6 +788,7 @@ impl ThreadBuilder {
             text: String::new(),
             reasoning: delta.to_owned(),
             attachments: Vec::new(),
+            from: None,
         };
         self.open_message = Some(self.push(out, item));
     }
@@ -737,6 +815,7 @@ impl ThreadBuilder {
             text: delta.to_owned(),
             reasoning: String::new(),
             attachments: Vec::new(),
+            from: None,
         };
         self.open_message = Some(self.push(out, item));
     }
@@ -877,7 +956,8 @@ pub fn id_of(item: &ThreadItem) -> &str {
         ThreadItem::Message { id, .. }
         | ThreadItem::Tools { id, .. }
         | ThreadItem::Usage { id, .. }
-        | ThreadItem::Note { id, .. } => id,
+        | ThreadItem::Note { id, .. }
+        | ThreadItem::Passed { id, .. } => id,
     }
 }
 
@@ -952,7 +1032,8 @@ mod tests {
             ThreadItem::Message { id, .. }
             | ThreadItem::Tools { id, .. }
             | ThreadItem::Usage { id, .. }
-            | ThreadItem::Note { id, .. } => id,
+            | ThreadItem::Note { id, .. }
+            | ThreadItem::Passed { id, .. } => id,
         }
     }
 
@@ -1008,6 +1089,7 @@ mod tests {
         BackendEvent::UserMessage {
             text: text.into(),
             attachments: Vec::new(),
+            from: None,
         }
     }
 
@@ -1091,6 +1173,7 @@ mod tests {
             text: text.into(),
             reasoning: reasoning.into(),
             attachments: Vec::new(),
+            from: None,
         }
     }
 
@@ -1126,6 +1209,7 @@ mod tests {
                 ThreadItem::Tools { .. } => "tools",
                 ThreadItem::Usage { .. } => "usage",
                 ThreadItem::Note { .. } => "note",
+                ThreadItem::Passed { .. } => "passed",
             })
             .collect()
     }
@@ -1835,6 +1919,7 @@ mod tests {
         BackendEvent::UserMessage {
             text: text.into(),
             attachments: attachments.iter().map(|name| file(name)).collect(),
+            from: None,
         }
     }
 
@@ -1907,6 +1992,119 @@ mod tests {
                 (Role::User, "[a.txt]", 1),
                 (Role::Assistant, "Read it.", 0),
                 (Role::User, "One\n\nTwo\n\n[c.txt]", 1),
+            ]
+        );
+    }
+
+    fn reed() -> Sender {
+        Sender {
+            bot: BotId::new("reed"),
+            name: "Reed".into(),
+            look: "reed-face".into(),
+            passes: 1,
+            may_pass_to: vec![BotId::new("wren")],
+            passed: Vec::new(),
+        }
+    }
+
+    fn from_reed(text: &str) -> BackendEvent {
+        BackendEvent::UserMessage {
+            text: text.into(),
+            attachments: Vec::new(),
+            from: Some(reed()),
+        }
+    }
+
+    fn reed_view() -> SenderView {
+        SenderView {
+            bot: BotId::new("reed"),
+            name: "Reed".into(),
+            look: "reed-face".into(),
+        }
+    }
+
+    #[test]
+    fn a_message_from_a_bot_shows_who_wrote_it_and_starts_a_turn() {
+        let (builder, _) = run(vec![from_reed("A poem about goats"), text("Edited.")]);
+        assert!(matches!(
+            &builder.items()[0],
+            ThreadItem::Message { author: Author::You, from: Some(from), text, .. }
+                if *from == reed_view() && text == "A poem about goats"
+        ));
+        let turn = builder.last_turn().unwrap();
+        assert_eq!(turn.from, Some(reed()));
+        assert_eq!(turn.text, "A poem about goats");
+    }
+
+    #[test]
+    fn a_pass_shows_as_its_own_item_and_a_refusal_as_a_quiet_note() {
+        let passed = BackendEvent::Passed {
+            to: BotId::new("fern"),
+            name: "Fern".into(),
+            look: "Fern".into(),
+            held: true,
+        };
+        let refused = BackendEvent::NotPassed {
+            why: crate::event::NotPassed::Gone {
+                name: "Wren".into(),
+            },
+        };
+        let (builder, _) = run(vec![
+            user("@Fern edit this"),
+            text("Done.\n@Fern over to you"),
+            ended(EndReason::Completed),
+            passed,
+            refused,
+        ]);
+        assert_eq!(kinds(&builder), ["you", "bot", "passed", "note"]);
+        assert_eq!(
+            builder.items()[2],
+            ThreadItem::Passed {
+                id: "4".into(),
+                at_ms: 4000,
+                to: SenderView {
+                    bot: BotId::new("fern"),
+                    name: "Fern".into(),
+                    look: "Fern".into(),
+                },
+                held: true,
+            }
+        );
+        assert_eq!(
+            builder.items()[3],
+            note(
+                "5",
+                5000,
+                Tone::Quiet,
+                "Wren is gone, so this wasn't passed on."
+            )
+        );
+        // Neither changes how the turn ended.
+        assert_eq!(builder.last_turn().unwrap().outcome, TurnOutcome::Completed);
+    }
+
+    #[test]
+    fn the_history_marks_a_message_from_a_bot_as_theirs() {
+        let (builder, _) = run(vec![
+            user("Hello"),
+            text("Hi"),
+            ended(EndReason::Completed),
+            from_reed("A poem"),
+            text("Edited"),
+            ended(EndReason::Completed),
+        ]);
+        let history = builder.history();
+        let shown: Vec<(Role, &str)> = history
+            .iter()
+            .map(|m| (m.role, m.content.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (Role::User, "Hello"),
+                (Role::Assistant, "Hi"),
+                (Role::User, "[From Reed, another bot] A poem"),
+                (Role::Assistant, "Edited"),
             ]
         );
     }

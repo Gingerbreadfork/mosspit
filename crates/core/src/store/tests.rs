@@ -6,7 +6,7 @@ use crate::backend::{
     ApprovalSupport, ReplaySupport, SessionSupport, StopSupport, ToolSupport, UsageSupport,
 };
 use crate::cost::{Billing, Micros};
-use crate::event::{EndReason, RequestOutcome};
+use crate::event::{EndReason, RequestOutcome, Sender};
 use crate::ids::ToolCallId;
 
 fn backend(id: &str, label: &str) -> BackendRecord {
@@ -965,7 +965,7 @@ fn a_newer_database_is_refused_and_left_untouched() {
         result,
         Err(StoreError::TooNew {
             found: 99,
-            known: 14
+            known: 15
         })
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -1423,6 +1423,7 @@ fn waiting_messages_are_kept_in_order_with_their_stage() {
             stage: WaitingStage::Sent,
             after_tool: true,
             at_ms: 10,
+            from: None,
         }
     );
     assert_eq!(
@@ -1553,6 +1554,7 @@ fn a_version_6_database_gains_attachments_and_leaves_a_copy() {
         BackendEvent::UserMessage {
             text: "Tidy the build".into(),
             attachments: Vec::new(),
+            from: None,
         }
     );
     let waiting = store.waiting(&sid("s2")).unwrap();
@@ -2220,13 +2222,75 @@ fn a_version_13_database_gains_groups_with_every_bot_in_none() {
     drop(store);
 
     let conn = Connection::open(&path).unwrap();
-    assert_eq!(user_version(&conn).unwrap(), 14);
+    assert_eq!(user_version(&conn).unwrap(), known_version());
     let copy = Connection::open_with_flags(
         dir.path().join("mosspit.db.before-v13"),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .unwrap();
     assert_eq!(user_version(&copy).unwrap(), 13);
+}
+
+#[test]
+fn a_version_14_database_keeps_its_waiting_messages_and_can_hold_a_passed_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    version_4_database(&path);
+    let session = {
+        let conn = Connection::open(&path).unwrap();
+        for sql in [
+            SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
+            SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 14).unwrap();
+        let session: String = conn
+            .query_row("SELECT id FROM sessions LIMIT 1", [], |row| row.get(0))
+            .unwrap();
+        conn.execute(
+            "INSERT INTO waiting (session, text, stage, at_ms) VALUES (?1, 'Also', 'held', 3)",
+            params![session],
+        )
+        .unwrap();
+        SessionId::new(session)
+    };
+
+    let store = Store::open(&path).unwrap();
+    let kept = store.waiting(&session).unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].from, None);
+    let from = Sender {
+        bot: BotId::new("reed"),
+        name: "Reed".into(),
+        look: "Reed".into(),
+        passes: 1,
+        may_pass_to: vec![BotId::new("wren")],
+        passed: Vec::new(),
+    };
+    store.add_passed(&session, "A poem", &from, 4).unwrap();
+    let waiting = store.waiting(&session).unwrap();
+    assert_eq!(waiting[1].text, "A poem");
+    assert_eq!(waiting[1].stage, WaitingStage::Held);
+    assert_eq!(waiting[1].from.as_ref(), Some(&from));
+    let passed = BackendEvent::UserMessage {
+        text: "A poem".into(),
+        attachments: Vec::new(),
+        from: Some(from),
+    };
+    store.append_event(&session, None, &passed, 5).unwrap();
+    let events = store.events_after(&session, 0, usize::MAX).unwrap();
+    assert_eq!(events.last().unwrap().event, passed);
+    drop(store);
+
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(user_version(&conn).unwrap(), 15);
+    let copy = Connection::open_with_flags(
+        dir.path().join("mosspit.db.before-v14"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    assert_eq!(user_version(&copy).unwrap(), 14);
 }
 
 #[test]
