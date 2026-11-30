@@ -133,6 +133,12 @@ You can change a bot's backend and model whenever it isn't working on something.
 
 Beside the model, a small brain and a word say how hard the bot thinks, such as High. Press it to choose another of the levels its model or agent offers. The change applies from your next message, even while the bot is working, and leaves the reply it is on alone. A bot on Hermes, or on a model or agent with no levels to choose, shows none.
 
+### Keep bots in groups
+
+Once you have more than a handful of bots, put them in groups, one for each project or part of your day. Press **New group** under the bots and give it a name, or right-click a bot and choose where it goes. You can also drag a bot onto a group, and choose a bot's group in **Edit**.
+
+Each group is a section of the list that you can fold. A folded group still says how many of its bots are working, stuck or done. Bots waiting on you stay at the top of the list whatever their group, so a request is never out of sight. Drag a group's heading to move it, and point at the heading to rename it, delete it or start a new bot in it. Deleting a group keeps its bots. **Find** also searches by a group's name.
+
 ### Look at what Hermes already has
 
 A Hermes backend gets its own section in the list on the left. It holds the server's own conversations, from wherever they started. Open one to read it, and press **Continue in Mosspit** to carry on with a copy here. The original stays where it is.

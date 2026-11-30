@@ -191,6 +191,7 @@ async fn a_role_shapes_replies_and_an_edit_applies_next(kind: BackendKind) {
             look: String::new(),
             codex: None,
             agent: None,
+            group: None,
         })
         .unwrap();
     let (bot, conversation) = (view.id, view.conversation);
@@ -381,6 +382,7 @@ async fn a_new_conversation_starts_fresh_and_an_old_one_continues(kind: BackendK
             look: String::new(),
             codex: None,
             agent: None,
+            group: None,
         })
         .unwrap();
     let (bot, first) = (view.id, view.conversation);
@@ -446,6 +448,7 @@ fn plain_bot(live: &Live, name: &str) -> SessionId {
             look: String::new(),
             codex: None,
             agent: None,
+            group: None,
         })
         .unwrap()
         .conversation

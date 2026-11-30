@@ -25,7 +25,9 @@ use crate::cost::{Cost, CostTotal, Price, PriceTable, format_usd, format_usd_exa
 use crate::event::{BackendEvent, EndReason, Envelope, RequestKind, RequestOutcome, Usage};
 use crate::handover;
 use crate::identity::{checked_instructions, checked_role, tidy_instructions, tidy_role};
-use crate::ids::{AttachmentId, BackendId, BotId, RequestId, ScheduleId, SessionId, TurnId};
+use crate::ids::{
+    AttachmentId, BackendId, BotId, GroupId, RequestId, ScheduleId, SessionId, TurnId,
+};
 use crate::interview::{
     self, DRAFT_PROMPT, InterviewContext, InterviewDraft, InterviewQuestion, QUESTIONS_PROMPT,
 };
@@ -166,6 +168,8 @@ pub struct NewBot {
     pub codex: Option<CodexSettings>,
     /// Where a bot on an agent works and the options it chose. Ignored on other backends.
     pub agent: Option<AgentSettings>,
+    /// The group it starts in, if any.
+    pub group: Option<GroupId>,
 }
 
 pub struct EditBot {
@@ -727,6 +731,9 @@ impl Engine {
         let instructions = checked_instructions(&new.instructions).map_err(EngineError::Invalid)?;
         let handle = self.checked_handle(&new.backend, &new.handle)?;
         let kind = self.backend_record(&new.backend)?.kind;
+        if let Some(group) = &new.group {
+            self.group_record(group)?;
+        }
         let mut bot = BotRecord {
             id: BotId::new(self.fresh_id("bot")),
             backend: new.backend,
@@ -743,6 +750,7 @@ impl Engine {
             access: crate::adapters::codex::Access::Read.word().to_owned(),
             effort: String::new(),
             options: std::collections::BTreeMap::new(),
+            group: new.group,
         };
         if matches!(kind, BackendKind::Codex | BackendKind::ClaudeCode) {
             self.set_codex_settings(&mut bot, new.codex.unwrap_or_default())?;
@@ -3800,6 +3808,7 @@ impl Engine {
             access: crate::adapters::codex::Access::Read.word().to_owned(),
             effort: String::new(),
             options: std::collections::BTreeMap::new(),
+            group: None,
         };
         Ok(bot_view(bot, &record, 1, label, view))
     }
@@ -4093,6 +4102,7 @@ fn bot_view(
         backend_label,
         model: bot.model,
         role: bot.role,
+        group: bot.group,
         steers: live.steers,
         codex: matches!(live.kind, BackendKind::Codex | BackendKind::ClaudeCode).then(|| {
             CodexSettings {
@@ -4661,6 +4671,9 @@ mod claude;
 mod claude_tests;
 mod codex;
 mod effort;
+#[cfg(test)]
+mod group_tests;
+mod groups;
 mod local;
 mod moving;
 pub use acp::{AcpSetup, AgentLaunch, AgentLauncherFor};

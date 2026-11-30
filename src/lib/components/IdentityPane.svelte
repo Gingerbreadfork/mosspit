@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { app } from '$lib/app.svelte';
 	import Critter from '$lib/critter/Critter.svelte';
 	import type { Mood } from '$lib/critter/draw';
 	import type { BotDraft } from '$lib/editor.svelte';
@@ -8,6 +9,7 @@
 	import ChatPlace from './ChatPlace.svelte';
 	import ClaudePlace from './ClaudePlace.svelte';
 	import CodexPlace from './CodexPlace.svelte';
+	import GroupField from './GroupField.svelte';
 	import LookChooser from './LookChooser.svelte';
 	import RunsOn from './RunsOn.svelte';
 	import SentPreview from './SentPreview.svelte';
@@ -104,6 +106,9 @@
 		<LookChooser {draft} />
 	{/if}
 
+	{#if app.groups.length > 0}
+		<GroupField {draft} {onsubmit} />
+	{/if}
 	<RunsOn {draft} />
 	{#if draft.isCodex}
 		<CodexPlace {draft} />

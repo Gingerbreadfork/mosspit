@@ -37,6 +37,8 @@ export type { Day } from './bindings/Day';
 export type { Density } from './bindings/Density';
 export type { EndReason } from './bindings/EndReason';
 export type { ErrorCode } from './bindings/ErrorCode';
+export type { GroupId } from './bindings/GroupId';
+export type { GroupView } from './bindings/GroupView';
 export type { HermesAgentView } from './bindings/HermesAgentView';
 export type { HermesConversationView } from './bindings/HermesConversationView';
 export type { HermesSectionView } from './bindings/HermesSectionView';

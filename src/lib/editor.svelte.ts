@@ -10,7 +10,9 @@ import {
 	loadClaudeModels,
 	loadCodexModels,
 	loadModels,
-	newBot
+	newBot,
+	newGroup,
+	setBotGroup
 } from './app.svelte';
 import { asModels, effortFor as claudeEffortFor } from './claude';
 import { effortFor } from './codex';
@@ -28,6 +30,9 @@ import type {
 import { formatLook, type Colour, type Top } from './critter/look';
 import { EXAMPLES, freshLook, identityChanged, newDraftHasWork, unusedName, type SavedIdentity } from './identity';
 import { putBack, useDraft, type Replaced } from './interview';
+
+/** The group choice that stands for one still to be made. */
+export const NEW_GROUP = '+new';
 
 export class BotDraft {
 	mode = $state<'new' | 'edit'>('new');
@@ -47,6 +52,11 @@ export class BotDraft {
 	example = $state(false);
 	/** The role and instructions an interview draft replaced, until the role or instructions are edited. */
 	replaced = $state<Replaced | null>(null);
+
+	/** The group it is in: an id, empty for none, or `NEW_GROUP` with a name in `groupName`. */
+	group = $state('');
+	savedGroup = $state('');
+	groupName = $state('');
 
 	backendId = $state('');
 	/** The backend and model saved, when editing. */
@@ -129,10 +139,17 @@ export class BotDraft {
 	face = $derived(this.lookPicked ? this.look : formatLook(this.fresh.colour, this.fresh.top, this.name.trim()));
 	/** Whether a trial message or an interview call could be sent. */
 	sendable = $derived(this.backend !== undefined && (!this.needsModel || this.model !== ''));
-	valid = $derived(this.ready && this.name.trim() !== '' && this.backendId !== '' && (!this.needsModel || this.model !== ''));
+	valid = $derived(
+		this.ready &&
+			this.name.trim() !== '' &&
+			this.backendId !== '' &&
+			(!this.needsModel || this.model !== '') &&
+			(this.group !== NEW_GROUP || this.groupName.trim() !== '')
+	);
 	changed = $derived(
 		this.saved !== null &&
 			(this.moving ||
+				this.group !== this.savedGroup ||
 				this.handle !== this.savedHandle ||
 				this.codexChanged ||
 				this.chatChanged ||
@@ -150,8 +167,11 @@ export class BotDraft {
 	);
 	canSave = $derived(this.valid && (this.mode === 'new' || this.changed));
 
-	constructor(bot?: BotView) {
+	/** `group` is the group a new bot starts in. */
+	constructor(bot?: BotView, group: string | null = null) {
+		const known = (id: string | null) => (id !== null && app.groups.some((g) => g.id === id) ? id : '');
 		if (!bot) {
+			this.group = known(group);
 			this.name = unusedName(app.bots.map((b) => b.name));
 			this.fresh = freshLook(app.bots.map((b) => b.look), this.name);
 			// The most recently added backend, which is the only one when there is one.
@@ -161,6 +181,7 @@ export class BotDraft {
 		}
 		this.mode = 'edit';
 		this.bot = bot.id;
+		this.group = this.savedGroup = known(bot.group);
 		this.backendId = this.savedBackend = bot.backend;
 		this.savedModel = bot.model ?? '';
 		this.handle = this.savedHandle = bot.handle;
@@ -363,9 +384,20 @@ export class BotDraft {
 		const identity = { role: this.role, instructions: this.instructions, look: this.face };
 		const codex = this.hasPlace ? { ...this.codexSettings } : null;
 		const agent = this.isAgent ? { folder: this.folder, options: { ...this.agentSettings.options } } : null;
+		// A new group is made first, so a name that is refused stops the save before anything changes.
+		if (this.group === NEW_GROUP) {
+			this.group = (await newGroup(this.groupName)).id;
+			this.groupName = '';
+		}
+		const group = this.group || null;
 		let saved: BotView | null = null;
-		if (this.mode === 'new') saved = await newBot(this.backendId, this.handle, this.name, model, identity, codex, agent);
-		else if (this.bot) saved = await editBot(this.bot, this.backendId, this.handle, this.name, model, identity, codex, agent);
+		if (this.mode === 'new') {
+			saved = await newBot(this.backendId, this.handle, this.name, model, identity, codex, agent, group);
+		} else if (this.bot) {
+			saved = await editBot(this.bot, this.backendId, this.handle, this.name, model, identity, codex, agent);
+			if (this.group !== this.savedGroup) await setBotGroup(this.bot, group);
+		}
+		this.savedGroup = this.group;
 		if (saved && this.isChat && saved.effort !== this.effort) await chooseEffort(saved.id, this.effort);
 		if (this.isChat) this.savedEffort = this.effort;
 		this.savedHandle = this.handle;

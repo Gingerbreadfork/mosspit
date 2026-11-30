@@ -104,6 +104,7 @@ impl Rig {
                 look: String::new(),
                 codex: None,
                 agent: None,
+                group: None,
             })
             .unwrap()
             .conversation

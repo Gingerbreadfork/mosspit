@@ -72,6 +72,8 @@
 	let dialog = $state<'backends' | 'new' | 'edit' | 'prices' | 'settings' | 'inbox' | 'schedule' | null>(null);
 	/** What the schedule dialog opens on: a schedule to change, or the bot a new one starts on. */
 	let scheduleFor = $state<{ schedule: ScheduleView | null; bot: string }>({ schedule: null, bot: '' });
+	/** The group a new bot starts in, when there is one. */
+	let newIn = $state<string | null>(null);
 	/** The model the Prices dialog opens with. */
 	let priceModel = $state('');
 
@@ -144,6 +146,7 @@
 			backend_label: label,
 			model: null,
 			role: '',
+			group: null,
 			look: open.look,
 			steers: true,
 			codex: null,
@@ -174,6 +177,7 @@
 			backend_label: bot?.backend_label ?? '',
 			model: bot?.model ?? null,
 			role: '',
+			group: null,
 			look: view.look,
 			steers: true,
 			codex: bot?.codex ?? null,
@@ -266,8 +270,12 @@
 		dialog = 'schedule';
 	}
 
-	/** Opens the New bot dialog, or the Backends dialog when there is nothing to put a bot on. */
-	function openNew() {
+	/**
+	 * Opens the New bot dialog, or the Backends dialog when there is nothing to put a bot on. Unless
+	 * told which group, the bot starts in the group of the bot on screen.
+	 */
+	function openNew(group?: string) {
+		newIn = group ?? (kind === 'bot' ? (selected?.group ?? null) : null);
 		dialog = app.backends.length > 0 ? 'new' : 'backends';
 	}
 
@@ -351,9 +359,11 @@
 		bind:this={botList}
 		bots={app.bots}
 		selectedId={app.selectedId}
+		groups={app.groups}
 		onselect={choose}
 		oncompose={compose}
-		onnew={openNew}
+		onnew={() => openNew()}
+		onnewin={openNew}
 		schedules={app.schedules}
 		scheduleId={app.scheduleId}
 		onselectschedule={chooseSchedule}
@@ -423,7 +433,7 @@
 				<button type="button" class="action" onclick={() => (dialog = 'backends')}>Connect a backend</button>
 			{:else}
 				<p>No bots yet.</p>
-				<button type="button" class="action" onclick={() => (dialog = 'new')}>New bot <kbd>Ctrl+N</kbd></button>
+				<button type="button" class="action" onclick={() => openNew()}>New bot <kbd>Ctrl+N</kbd></button>
 			{/if}
 		</main>
 	{/if}
@@ -489,7 +499,7 @@
 {#if dialog === 'backends'}
 	<BackendsDialog onclose={() => (dialog = null)} />
 {:else if dialog === 'new'}
-	<BotEditor onclose={() => (dialog = null)} />
+	<BotEditor group={newIn} onclose={() => (dialog = null)} />
 {:else if dialog === 'edit' && selected && kind === 'bot'}
 	<BotEditor bot={selected} onclose={() => (dialog = null)} ondelete={() => deleteBot(selected.id)} />
 {:else if dialog === 'prices'}

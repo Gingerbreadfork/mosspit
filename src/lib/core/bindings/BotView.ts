@@ -4,6 +4,7 @@ import type { BackendId } from "./BackendId";
 import type { BotId } from "./BotId";
 import type { CodexSettings } from "./CodexSettings";
 import type { Density } from "./Density";
+import type { GroupId } from "./GroupId";
 import type { RunState } from "./RunState";
 import type { SessionId } from "./SessionId";
 
@@ -47,6 +48,10 @@ worked: number, density: Density, backend: BackendId, backend_label: string, mod
  * One line saying what the bot is for. Empty when it has none.
  */
 role: string, 
+/**
+ * The group it is in, if any.
+ */
+group: GroupId | null, 
 /**
  * The seed the bot's face is drawn from. Never empty: it falls back to the name.
  */

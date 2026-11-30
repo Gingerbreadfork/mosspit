@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-order-groups"
+description = "Enables the order_groups command without any pre-configured scope."
+commands.allow = ["order_groups"]
+
+[[permission]]
+identifier = "deny-order-groups"
+description = "Denies the order_groups command without any pre-configured scope."
+commands.deny = ["order_groups"]

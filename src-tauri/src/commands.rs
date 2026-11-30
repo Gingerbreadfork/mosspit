@@ -11,7 +11,9 @@ use mosspit_core::cost::{Billing, Micros, Price};
 use mosspit_core::engine::{
     AttachTo, EditBot, Engine, EngineError, MoveBot, NewBackend, NewBot, ScheduleDraft, TrialDraft,
 };
-use mosspit_core::ids::{AttachmentId, BackendId, BotId, RequestId, ScheduleId, SessionId};
+use mosspit_core::ids::{
+    AttachmentId, BackendId, BotId, GroupId, RequestId, ScheduleId, SessionId,
+};
 use mosspit_core::interview::{InterviewContext, InterviewDraft, InterviewQuestion};
 use mosspit_core::log::{self, UpdateNote, WindowError};
 use mosspit_core::notify::NotificationSettings;
@@ -19,7 +21,7 @@ use mosspit_core::schedule::{CatchUp, Repeat};
 use mosspit_core::store::Density;
 use mosspit_core::thread::ThreadItem;
 use mosspit_core::view::{
-    AbilitiesView, BackendView, BotView, ConversationView, HermesConversationView,
+    AbilitiesView, BackendView, BotView, ConversationView, GroupView, HermesConversationView,
     HermesSectionView, IdentityView, PendingView, PriceView, RemoteConversationView,
     RequestLogView, SchedulePreview, ScheduleRunsView, ScheduleView, SpendView, ThreadView,
     TrialView, TurnUsageView, ViewUpdate,
@@ -53,6 +55,8 @@ pub struct Snapshot {
     pub hermes: Vec<HermesSectionView>,
     /// Every schedule, the oldest first.
     pub schedules: Vec<ScheduleView>,
+    /// Every group, in the person's order.
+    pub groups: Vec<GroupView>,
 }
 
 /// Sends future updates to `channel` and returns the current lists.
@@ -66,6 +70,7 @@ pub fn subscribe(core: State<'_, Core>, channel: Channel<ViewUpdate>) -> Command
         pending: core.engine.pending(),
         hermes: core.engine.hermes_sections()?,
         schedules: core.engine.schedules()?,
+        groups: core.engine.groups()?,
     })
 }
 
@@ -145,6 +150,7 @@ pub fn new_bot(
     look: String,
     codex: Option<CodexSettings>,
     agent: Option<AgentSettings>,
+    group: Option<GroupId>,
 ) -> CommandResult<BotView> {
     let new = NewBot {
         backend,
@@ -157,6 +163,7 @@ pub fn new_bot(
         look,
         codex,
         agent,
+        group,
     };
     Ok(core.engine.new_bot(new)?)
 }
@@ -306,6 +313,42 @@ pub fn interview_cancel(core: State<'_, Core>, id: String) {
 #[tauri::command]
 pub async fn delete_bot(core: State<'_, Core>, bot: BotId) -> CommandResult<()> {
     Ok(core.engine.delete_bot(&bot).await?)
+}
+
+#[tauri::command]
+pub fn new_group(core: State<'_, Core>, name: String) -> CommandResult<GroupView> {
+    Ok(core.engine.new_group(&name)?)
+}
+
+#[tauri::command]
+pub fn rename_group(
+    core: State<'_, Core>,
+    group: GroupId,
+    name: String,
+) -> CommandResult<GroupView> {
+    Ok(core.engine.rename_group(&group, &name)?)
+}
+
+/// Deletes a group. Its bots stay, in no group.
+#[tauri::command]
+pub fn delete_group(core: State<'_, Core>, group: GroupId) -> CommandResult<()> {
+    Ok(core.engine.delete_group(&group)?)
+}
+
+/// Puts the groups in the given order. A group left out follows them in its old order.
+#[tauri::command]
+pub fn order_groups(core: State<'_, Core>, groups: Vec<GroupId>) -> CommandResult<Vec<GroupView>> {
+    Ok(core.engine.order_groups(&groups)?)
+}
+
+/// Puts a bot in a group, or in none.
+#[tauri::command]
+pub fn set_bot_group(
+    core: State<'_, Core>,
+    bot: BotId,
+    group: Option<GroupId>,
+) -> CommandResult<BotView> {
+    Ok(core.engine.set_bot_group(&bot, group.as_ref())?)
 }
 
 /// Starts a fresh conversation for a bot and makes it the current one.

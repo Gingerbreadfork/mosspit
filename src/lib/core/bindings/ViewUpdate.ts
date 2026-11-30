@@ -2,6 +2,7 @@
 import type { Attachment } from "./Attachment";
 import type { BackendView } from "./BackendView";
 import type { BotView } from "./BotView";
+import type { GroupView } from "./GroupView";
 import type { HermesSectionView } from "./HermesSectionView";
 import type { Moment } from "./Moment";
 import type { PendingView } from "./PendingView";
@@ -13,7 +14,7 @@ import type { WaitingView } from "./WaitingView";
 /**
  * A change pushed to the UI.
  */
-export type ViewUpdate = { "type": "bots", bots: Array<BotView>, } | { "type": "backends", backends: Array<BackendView>, } | { "type": "thread", session: SessionId, 
+export type ViewUpdate = { "type": "bots", bots: Array<BotView>, } | { "type": "groups", groups: Array<GroupView>, } | { "type": "backends", backends: Array<BackendView>, } | { "type": "thread", session: SessionId, 
 /**
  * The number of the event these patches come from, rising within a session.
  */

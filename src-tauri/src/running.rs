@@ -308,6 +308,7 @@ mod tests {
             backend_label: String::new(),
             model: None,
             role: String::new(),
+            group: None,
             look: name.into(),
             steers: false,
             codex: None,
@@ -423,6 +424,7 @@ mod tests {
                     look: String::new(),
                     codex: None,
                     agent: None,
+                    group: None,
                 })
                 .unwrap();
             let schedule = engine

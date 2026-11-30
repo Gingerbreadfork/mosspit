@@ -521,6 +521,7 @@ async fn one_of_the_person_s_bots_runs_on_a_hermes_bot() {
             look: String::new(),
             codex: None,
             agent: None,
+            group: None,
         })
         .unwrap_err();
     assert_eq!(
@@ -542,6 +543,7 @@ async fn one_of_the_person_s_bots_runs_on_a_hermes_bot() {
             look: String::new(),
             codex: None,
             agent: None,
+            group: None,
         })
         .unwrap();
     assert_eq!(bot.handle, "researcher");
@@ -949,6 +951,7 @@ async fn a_hermes_bot_with_its_own_key_is_added_only_with_that_key() {
             look: String::new(),
             codex: None,
             agent: None,
+            group: None,
         })
         .unwrap();
     hermes_run(&server, "run_f", "On it");

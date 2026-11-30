@@ -965,7 +965,7 @@ fn a_newer_database_is_refused_and_left_untouched() {
         result,
         Err(StoreError::TooNew {
             found: 99,
-            known: 13
+            known: 14
         })
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -1099,6 +1099,7 @@ fn a_version_4_database_turns_every_bot_into_a_bot_with_its_thread_as_its_conver
             access: "read".into(),
             effort: String::new(),
             options: std::collections::BTreeMap::new(),
+            group: None,
         })
     );
     for (id, title, state, events) in [
@@ -1229,6 +1230,7 @@ fn bot(id: &str) -> BotRecord {
         access: "read".into(),
         effort: String::new(),
         options: std::collections::BTreeMap::new(),
+        group: None,
     }
 }
 
@@ -2191,5 +2193,210 @@ fn a_version_12_database_is_kept_as_a_copy_before_it_can_hold_a_move() {
     .unwrap();
     assert_eq!(user_version(&copy).unwrap(), 12);
     let conn = Connection::open(&path).unwrap();
-    assert_eq!(user_version(&conn).unwrap(), 13);
+    assert_eq!(user_version(&conn).unwrap(), known_version());
+}
+
+#[test]
+fn a_version_13_database_gains_groups_with_every_bot_in_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    version_4_database(&path);
+    {
+        let conn = Connection::open(&path).unwrap();
+        for sql in [
+            SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
+            SCHEMA_V12, SCHEMA_V13,
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 13).unwrap();
+    }
+
+    let store = Store::open(&path).unwrap();
+    let bots = store.bots().unwrap();
+    assert_eq!(bots.len(), 2);
+    assert!(bots.iter().all(|bot| bot.group.is_none()));
+    assert!(store.groups().unwrap().is_empty());
+    drop(store);
+
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(user_version(&conn).unwrap(), 14);
+    let copy = Connection::open_with_flags(
+        dir.path().join("mosspit.db.before-v13"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    assert_eq!(user_version(&copy).unwrap(), 13);
+}
+
+#[test]
+fn foreign_keys_are_on_for_the_connection() {
+    let store = Store::open_in_memory().unwrap();
+    let on: bool = store
+        .conn()
+        .pragma_query_value(None, "foreign_keys", |row| row.get(0))
+        .unwrap();
+    assert!(on);
+}
+
+fn group(id: &str, name: &str, at_ms: i64) -> GroupRecord {
+    GroupRecord {
+        id: GroupId::new(id),
+        name: name.into(),
+        created_at_ms: at_ms,
+    }
+}
+
+fn group_ids(store: &Store) -> Vec<String> {
+    store
+        .groups()
+        .unwrap()
+        .into_iter()
+        .map(|group| group.id.0)
+        .collect()
+}
+
+#[test]
+fn groups_come_back_in_the_order_they_were_made() {
+    let store = Store::open_in_memory().unwrap();
+    // Later times first, so the order can only come from the position.
+    store.create_group(&group("g1", "Garden", 30)).unwrap();
+    store.create_group(&group("g2", "Work", 20)).unwrap();
+    store.create_group(&group("g3", "Home", 10)).unwrap();
+
+    assert_eq!(group_ids(&store), ["g1", "g2", "g3"]);
+    assert_eq!(store.groups().unwrap()[1], group("g2", "Work", 20));
+}
+
+#[test]
+fn ordering_groups_puts_one_left_out_after_the_listed_ones() {
+    let store = Store::open_in_memory().unwrap();
+    for (id, at) in [("g1", 1), ("g2", 2), ("g3", 3), ("g4", 4)] {
+        store.create_group(&group(id, id, at)).unwrap();
+    }
+
+    store
+        .order_groups(&[GroupId::new("g3"), GroupId::new("g1"), GroupId::new("g4")])
+        .unwrap();
+    assert_eq!(group_ids(&store), ["g3", "g1", "g4", "g2"]);
+
+    store
+        .order_groups(&[GroupId::new("g2"), GroupId::new("nope"), GroupId::new("g2")])
+        .unwrap();
+    assert_eq!(group_ids(&store), ["g2", "g3", "g1", "g4"]);
+
+    store.create_group(&group("g5", "g5", 5)).unwrap();
+    assert_eq!(group_ids(&store), ["g2", "g3", "g1", "g4", "g5"]);
+}
+
+#[test]
+fn renaming_or_deleting_a_missing_group_is_not_found() {
+    let store = Store::open_in_memory().unwrap();
+    let missing = GroupId::new("g1");
+    assert!(matches!(
+        store.rename_group(&missing, "Garden"),
+        Err(StoreError::NotFound(_))
+    ));
+    assert!(matches!(
+        store.delete_group(&missing),
+        Err(StoreError::NotFound(_))
+    ));
+
+    store.create_group(&group("g1", "Garden", 1)).unwrap();
+    store.rename_group(&missing, "Yard").unwrap();
+    assert_eq!(store.groups().unwrap()[0].name, "Yard");
+}
+
+#[test]
+fn deleting_a_group_keeps_its_bots_in_no_group() {
+    let store = store_with_bot();
+    store
+        .create_bot(&bot("m2"), &conversation("c2", "m2", 100))
+        .unwrap();
+    store.create_group(&group("g1", "Garden", 1)).unwrap();
+    store.create_group(&group("g2", "Work", 2)).unwrap();
+    store
+        .set_bot_group(&BotId::new("m1"), Some(&GroupId::new("g1")))
+        .unwrap();
+    store
+        .set_bot_group(&BotId::new("m2"), Some(&GroupId::new("g2")))
+        .unwrap();
+
+    store.delete_group(&GroupId::new("g1")).unwrap();
+
+    let m1 = store.bot(&BotId::new("m1")).unwrap().unwrap();
+    assert_eq!(m1.group, None);
+    assert_eq!(m1.current, Some(sid("c1")));
+    let m2 = store.bot(&BotId::new("m2")).unwrap().unwrap();
+    assert_eq!(m2.group, Some(GroupId::new("g2")));
+    assert_eq!(group_ids(&store), ["g2"]);
+}
+
+#[test]
+fn putting_a_missing_bot_or_in_a_missing_group_is_not_found() {
+    let store = store_with_bot();
+    store.create_group(&group("g1", "Garden", 1)).unwrap();
+
+    assert!(matches!(
+        store.set_bot_group(&BotId::new("nope"), Some(&GroupId::new("g1"))),
+        Err(StoreError::NotFound(_))
+    ));
+    assert!(matches!(
+        store.set_bot_group(&BotId::new("nope"), None),
+        Err(StoreError::NotFound(_))
+    ));
+    assert!(matches!(
+        store.set_bot_group(&BotId::new("m1"), Some(&GroupId::new("nope"))),
+        Err(StoreError::NotFound(_))
+    ));
+    assert_eq!(store.bot(&BotId::new("m1")).unwrap().unwrap().group, None);
+
+    store
+        .set_bot_group(&BotId::new("m1"), Some(&GroupId::new("g1")))
+        .unwrap();
+    store.set_bot_group(&BotId::new("m1"), None).unwrap();
+    assert_eq!(store.bot(&BotId::new("m1")).unwrap().unwrap().group, None);
+}
+
+#[test]
+fn saving_a_bot_keeps_its_group() {
+    let store = store_with_bot();
+    store.create_group(&group("g1", "Garden", 1)).unwrap();
+    store
+        .set_bot_group(&BotId::new("m1"), Some(&GroupId::new("g1")))
+        .unwrap();
+
+    let mut stored = store.bot(&BotId::new("m1")).unwrap().unwrap();
+    stored.name = "Moss".into();
+    store.save_bot(&stored).unwrap();
+    // A record read before the bot moved still leaves it where it is.
+    stored.group = None;
+    store.save_bot(&stored).unwrap();
+
+    let saved = store.bot(&BotId::new("m1")).unwrap().unwrap();
+    assert_eq!(saved.name, "Moss");
+    assert_eq!(saved.group, Some(GroupId::new("g1")));
+}
+
+#[test]
+fn a_new_bot_can_start_in_a_group() {
+    let store = Store::open_in_memory().unwrap();
+    store.save_backend(&backend("b1", "Local")).unwrap();
+    store.create_group(&group("g1", "Garden", 1)).unwrap();
+    let mut grouped = bot("m1");
+    grouped.group = Some(GroupId::new("g1"));
+    store
+        .create_bot(&grouped, &conversation("c1", "m1", 100))
+        .unwrap();
+    assert_eq!(
+        store.bot(&BotId::new("m1")).unwrap().unwrap().group,
+        Some(GroupId::new("g1"))
+    );
+
+    let mut lost = bot("m2");
+    lost.group = Some(GroupId::new("nope"));
+    assert!(matches!(
+        store.create_bot(&lost, &conversation("c2", "m2", 100)),
+        Err(StoreError::NotFound(_))
+    ));
 }

@@ -16,19 +16,24 @@
 	interface Props {
 		/** The bot to edit; leave out to create one. */
 		bot?: BotView;
+		/** The group a new bot starts in, when there is one. */
+		group?: string | null;
 		onclose: () => void;
 		/** Deletes the bot being edited. Rejects with a `CommandError`. */
 		ondelete?: () => Promise<void>;
 	}
 
-	let { bot, onclose, ondelete }: Props = $props();
+	let { bot, group = null, onclose, ondelete }: Props = $props();
 
 	const TABS = ['Identity', 'Try it'] as const;
 	type Tab = (typeof TABS)[number];
 
 	const id = $props.id();
 	// The editor works on the bot as it was when opened.
-	const draft = new BotDraft(untrack(() => (bot ? $state.snapshot(bot) : undefined)));
+	const draft = new BotDraft(
+		untrack(() => (bot ? $state.snapshot(bot) : undefined)),
+		untrack(() => group)
+	);
 	const openedAs = untrack(() => bot?.name ?? '');
 
 	let width = $state(window.innerWidth);

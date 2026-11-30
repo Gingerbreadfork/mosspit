@@ -25,6 +25,8 @@ import type {
 	CodexStatus,
 	CommandError,
 	ConversationView,
+	GroupId,
+	GroupView,
 	HermesConversationView,
 	HermesSectionView,
 	IdentityView,
@@ -148,6 +150,8 @@ export class Threads {
 
 export const app = $state({
 	bots: [] as BotView[],
+	/** Every group of bots, in the person's order. */
+	groups: [] as GroupView[],
 	/** Every Hermes server's section, with Mosspit's own conversations in each. */
 	hermes: [] as HermesSectionView[],
 	/** The conversation from elsewhere on screen, when one is. */
@@ -339,6 +343,9 @@ function onUpdate(update: ViewUpdate) {
 		case 'schedules':
 			setSchedules(update.schedules);
 			break;
+		case 'groups':
+			app.groups = update.groups;
+			break;
 		case 'backends':
 			app.backends = update.backends;
 			break;
@@ -474,6 +481,7 @@ export async function start() {
 		app.pending = snapshot.pending;
 		app.hermes = snapshot.hermes;
 		app.schedules = snapshot.schedules;
+		app.groups = snapshot.groups;
 		// One clock for every time on screen: the one the system uses.
 		app.hour12 = systemHour12();
 		setTwelveHour(app.hour12);
@@ -814,9 +822,10 @@ export async function newBot(
 	model: string | null,
 	identity: core.Identity,
 	codex: CodexSettings | null = null,
-	agent: AgentSettings | null = null
+	agent: AgentSettings | null = null,
+	group: GroupId | null = null
 ) {
-	const bot = await call(() => core.newBot(backend, handle, name, model, 'desk', identity, codex, agent));
+	const bot = await call(() => core.newBot(backend, handle, name, model, 'desk', identity, codex, agent, group));
 	if (!app.bots.some((b) => b.id === bot.id)) setBots([...app.bots, bot]);
 	await select(bot.id);
 	return bot;
@@ -835,6 +844,37 @@ export async function editBot(
 	const bot = await call(() => core.editBot(id, backend, handle, name, model, identity, codex, agent));
 	setBots(app.bots.map((b) => (b.id === bot.id ? bot : b)));
 	app.edits += 1;
+	return bot;
+}
+
+/** Makes a group at the end of the list. Throws a `CommandError` that says why it can't. */
+export async function newGroup(name: string) {
+	const group = await call(() => core.newGroup(name));
+	if (!app.groups.some((g) => g.id === group.id)) app.groups = [...app.groups, group];
+	return group;
+}
+
+export async function renameGroup(id: GroupId, name: string) {
+	const group = await call(() => core.renameGroup(id, name));
+	app.groups = app.groups.map((g) => (g.id === group.id ? group : g));
+	return group;
+}
+
+/** Deletes a group. Its bots stay, in no group. */
+export async function deleteGroup(id: GroupId) {
+	await call(() => core.deleteGroup(id));
+	setBots(app.bots.map((b) => (b.group === id ? { ...b, group: null } : b)));
+	app.groups = app.groups.filter((g) => g.id !== id);
+}
+
+export async function orderGroups(ids: GroupId[]) {
+	app.groups = await call(() => core.orderGroups(ids));
+}
+
+/** Puts a bot in a group, or in none. */
+export async function setBotGroup(id: BotId, group: GroupId | null) {
+	const bot = await call(() => core.setBotGroup(id, group));
+	setBots(app.bots.map((b) => (b.id === bot.id ? bot : b)));
 	return bot;
 }
 

@@ -73,3 +73,7 @@ id!(
     /// A standing job that sends one bot a message at set times.
     ScheduleId
 );
+id!(
+    /// One group of bots in the list.
+    GroupId
+);

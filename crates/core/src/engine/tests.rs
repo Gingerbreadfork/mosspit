@@ -255,6 +255,7 @@ impl Rig {
                 look: String::new(),
                 codex: None,
                 agent: None,
+                group: None,
             })
             .unwrap()
             .conversation
@@ -291,6 +292,7 @@ impl Rig {
                 look: String::new(),
                 codex: None,
                 agent: None,
+                group: None,
             })
             .unwrap()
             .conversation
@@ -1594,6 +1596,7 @@ async fn a_new_bot_keeps_its_identity_and_shows_its_role_and_look() {
             look: " moss-7 ".into(),
             codex: None,
             agent: None,
+            group: None,
         })
         .unwrap();
 
@@ -1704,6 +1707,7 @@ async fn an_identity_over_the_limits_is_refused() {
             look: String::new(),
             codex: None,
             agent: None,
+            group: None,
         })
         .unwrap_err();
     assert!(matches!(refused, EngineError::Invalid(_)));

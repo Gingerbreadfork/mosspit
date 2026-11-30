@@ -143,6 +143,7 @@ impl Rig {
                     effort: String::new(),
                 }),
                 agent: None,
+                group: None,
             })
             .unwrap()
     }

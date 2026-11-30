@@ -114,6 +114,7 @@ impl Rig {
                 look: String::new(),
                 codex: None,
                 agent: Some(settings),
+                group: None,
             })
             .unwrap()
     }

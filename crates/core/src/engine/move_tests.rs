@@ -316,6 +316,7 @@ async fn a_change_of_model_alone_carries_on_in_the_same_session() {
                 effort: "high".into(),
             }),
             agent: None,
+            group: None,
         })
         .unwrap();
     let session = view.conversation;

@@ -110,6 +110,7 @@ impl Rig {
                 look: String::new(),
                 codex: Some(settings),
                 agent: None,
+                group: None,
             })
             .unwrap()
     }
@@ -641,6 +642,7 @@ async fn a_bots_folder_must_exist_and_be_a_folder() {
                 effort: String::new(),
             }),
             agent: None,
+            group: None,
         });
         assert!(
             matches!(refused, Err(EngineError::Invalid(_))),

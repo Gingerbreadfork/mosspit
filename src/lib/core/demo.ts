@@ -28,6 +28,7 @@ import type {
 	CodexStatus,
 	CommandError,
 	Cost,
+	GroupView,
 	HermesConversationView,
 	HermesSectionView,
 	IdentityView,
@@ -434,6 +435,7 @@ function bot(id: string, name: string, title: string, state: RunState, sinceMs: 
 						? 'default'
 						: 'llama3.2',
 		role: '',
+		group: null,
 		look: name,
 		steers: b.kind !== 'open_ai' && b.kind !== 'acp',
 		codex: b.kind === 'codex' ? { ...CODEX_PLACE } : b.kind === 'claude_code' ? { ...CLAUDE_PLACE } : null,
@@ -442,6 +444,48 @@ function bot(id: string, name: string, title: string, state: RunState, sinceMs: 
 		handle: '',
 		unmovable: null
 	};
+}
+
+// The demo starts with three groups. `?groups=none` in the address starts it without any.
+const groups: GroupView[] =
+	new URLSearchParams(location.search).get('groups') === 'none'
+		? []
+		: [
+				{ id: 'g1', name: 'Gateway' },
+				{ id: 'g2', name: 'Garden site' },
+				{ id: 'g3', name: 'Home' }
+			];
+
+const GROUP_OF: Record<string, string> = {
+	reed: 'g1',
+	sedge: 'g1',
+	alder: 'g1',
+	fern: 'g1',
+	rowan: 'g2',
+	bramble: 'g2',
+	clover: 'g3',
+	wren: 'g3',
+	sorrel: 'g3'
+};
+
+function emitGroups() {
+	emit({ type: 'groups', groups: structuredClone(groups) });
+}
+
+function findGroup(id: string): GroupView {
+	const group = groups.find((g) => g.id === id);
+	if (!group) fail('not_found', 'That group no longer exists.');
+	return group;
+}
+
+/** A group's name as it is saved, refused as the core refuses it. */
+function checkedGroupName(name: string, own: string | null): string {
+	const tidy = name.trim();
+	if (!tidy) fail('invalid', 'Give the group a name.');
+	if ([...tidy].length > 40) fail('invalid', "Keep the group's name to 40 characters or fewer.");
+	const taken = groups.find((g) => g.id !== own && g.name.toLowerCase() === tidy.toLowerCase());
+	if (taken) fail('invalid', `There is already a group called "${taken.name}".`);
+	return tidy;
 }
 
 const bots: BotView[] = [
@@ -467,7 +511,8 @@ const bots: BotView[] = [
 	}
 ]
 	.filter((b) => b.backend !== 'b3' || codexMode() === 'ready')
-	.filter((b) => b.backend !== 'b6' || hasClaude());
+	.filter((b) => b.backend !== 'b6' || hasClaude())
+	.map((b) => ({ ...b, group: groups.length > 0 ? (GROUP_OF[b.id] ?? null) : null }));
 
 const ago = (minutes: number) => now() - minutes * MINUTE;
 const HOUR = 60;
@@ -1556,7 +1601,7 @@ function checkRepeat(r: Repeat) {
 /** A run's row: the bot's name and face, with the schedule's name as its title. */
 function runRow(id: string, s: DemoSchedule, state: RunState, sinceMs: number): BotView {
 	const b = bots.find((x) => x.id === s.bot)!;
-	return { ...structuredClone(b), id, conversation: id, conversations: 1, title: s.name, role: '', state, state_since_ms: sinceMs, detail: null, stopping: false, strained: false, worked: 0 };
+	return { ...structuredClone(b), id, conversation: id, conversations: 1, title: s.name, role: '', group: null, state, state_since_ms: sinceMs, detail: null, stopping: false, strained: false, worked: 0 };
 }
 
 /** A past run with its conversation, as the demo starts with. */
@@ -2917,7 +2962,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 		case 'subscribe':
 			channel = args.channel as Channel<ViewUpdate>;
 			for (const b of bots) b.unmovable = unmovableOf(b);
-			return structuredClone({ bots, backends, pending: pendingList(), hermes: sectionsView(), schedules: schedulesView() });
+			return structuredClone({ bots, backends, pending: pendingList(), hermes: sectionsView(), schedules: schedulesView(), groups });
 		case 'test_backend':
 			await wait(500);
 			return probe(args.kind as BackendKind, args.baseUrl as string);
@@ -3027,6 +3072,7 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 				backend_label: b.label,
 				model: (args.model as string | null) || null,
 				role,
+				group: args.group ? findGroup(args.group as string).id : null,
 				look: ((args.look as string) ?? '').trim() || name,
 				steers: b.kind !== 'open_ai' && b.kind !== 'acp',
 				codex: b.kind === 'codex' || b.kind === 'claude_code' ? checkedPlace(args.codex as CodexSettings | null) : null,
@@ -3040,6 +3086,39 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 			sessions[view.conversation] = base(view.id);
 			emitBots();
 			return structuredClone(view);
+		}
+		case 'new_group': {
+			const group = { id: fresh('g'), name: checkedGroupName(args.name as string, null) };
+			groups.push(group);
+			emitGroups();
+			return structuredClone(group);
+		}
+		case 'rename_group': {
+			const group = findGroup(args.group as string);
+			group.name = checkedGroupName(args.name as string, group.id);
+			emitGroups();
+			return structuredClone(group);
+		}
+		case 'delete_group': {
+			const group = findGroup(args.group as string);
+			for (const b of bots) if (b.group === group.id) b.group = null;
+			groups.splice(groups.indexOf(group), 1);
+			emitBots();
+			emitGroups();
+			return null;
+		}
+		case 'order_groups': {
+			const ids = args.groups as string[];
+			const place = (g: GroupView) => (ids.includes(g.id) ? ids.indexOf(g.id) : ids.length);
+			groups.sort((a, b) => place(a) - place(b));
+			emitGroups();
+			return structuredClone(groups);
+		}
+		case 'set_bot_group': {
+			const b = findBot(botId);
+			b.group = args.group ? findGroup(args.group as string).id : null;
+			emitBots();
+			return structuredClone(b);
 		}
 		case 'edit_bot': {
 			const b = findBot(botId);

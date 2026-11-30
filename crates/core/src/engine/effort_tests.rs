@@ -21,6 +21,7 @@ fn chat_bot(rig: &Rig, stub: Arc<Stub>) -> BotView {
             look: String::new(),
             codex: None,
             agent: None,
+            group: None,
         })
         .unwrap()
 }

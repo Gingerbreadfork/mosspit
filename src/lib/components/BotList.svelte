@@ -1,16 +1,20 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
-	import { app } from '$lib/app.svelte';
+	import { tick, type Snippet } from 'svelte';
+	import { app, deleteGroup, newGroup, orderGroups, renameGroup, setBotGroup, toError } from '$lib/app.svelte';
 	import { fact } from '$lib/core/fact';
-	import type { BotView, ScheduleView } from '$lib/core/index';
+	import type { BotView, GroupView, ScheduleView } from '$lib/core/index';
 	import { alive, noteProgress } from '$lib/critter/alive.svelte';
 	import Critter from '$lib/critter/Critter.svelte';
 	import { stage } from '$lib/critter/smooth';
 	import * as ticker from '$lib/critter/ticker';
 	import { motion } from '$lib/motion.svelte';
+	import GroupHead from './GroupHead.svelte';
+	import GroupMenu from './GroupMenu.svelte';
+	import GroupNameInput from './GroupNameInput.svelte';
 	import HermesSection from './HermesSection.svelte';
 	import SchedulesSection from './SchedulesSection.svelte';
 	import { GROUPS, inGroup, moodOf } from '$lib/types';
+	import { arrange, matches, moved, NO_GROUP, sectionOf, storedFolds, storeFolds, waitingLine } from '$lib/groups';
 	import { filterRows, sectionRows } from '$lib/hermes';
 	import { listing, sections } from '$lib/hermes.svelte';
 	import { storedSchedulesOpen } from '$lib/schedules';
@@ -18,12 +22,16 @@
 
 	interface Props {
 		bots: BotView[];
+		/** The groups the person made, in their order. With none the list is laid out by state. */
+		groups: GroupView[];
 		selectedId: string | null;
 		/** Shows a chat. With `toComposer` false the cursor stays in the list. */
 		onselect: (id: string, toComposer?: boolean) => void;
 		/** Puts the cursor in the message box of the chat on screen. */
 		oncompose: () => void;
 		onnew: () => void;
+		/** Starts a new bot in a group. */
+		onnewin: (group: string) => void;
 		schedules: ScheduleView[];
 		/** The schedule on screen. */
 		scheduleId: string | null;
@@ -37,10 +45,12 @@
 
 	let {
 		bots,
+		groups,
 		selectedId,
 		onselect,
 		oncompose,
 		onnew,
+		onnewin,
 		schedules,
 		scheduleId,
 		onselectschedule,
@@ -49,24 +59,61 @@
 		foot
 	}: Props = $props();
 
+	/** Where a dragged bot is dropped to start a group of its own. */
+	const NEW = '+new';
+	/** How far the pointer travels before a press becomes a drag. */
+	const DRAG_START = 6;
+	/** How near the list's top or bottom a drag scrolls it, and by how much each time. */
+	const EDGE = 36;
+	const STEP = 12;
+
+	type Drag =
+		| { kind: 'bot'; id: string; name: string; from: string; over: string | null }
+		| { kind: 'group'; id: string; name: string; to: number | null };
+
 	let filter = $state('');
 	let schedulesOpen = $state(storedSchedulesOpen());
+	let folds = $state(storedFolds());
 	let filterInput = $state<HTMLInputElement>();
+	let list = $state<HTMLDivElement>();
+	let blocks = $state<HTMLDivElement>();
 	const rows = $state<Record<string, HTMLButtonElement>>({});
+	/** The new group being named, and the bot that goes in it when one was dropped on it. */
+	let naming = $state<{ bot: string | null } | null>(null);
+	let menu = $state<{ id: string; x: number; y: number } | null>(null);
+	let drag = $state<Drag | null>(null);
+	let ghost = $state({ x: 0, y: 0 });
+	let pressed: { kind: 'bot' | 'group'; id: string; name: string; x: number; y: number } | null = null;
+	/** True from the start of a drag until the next press, so the click that ends it does nothing. */
+	let dragged = false;
+	let scrolling: ReturnType<typeof setInterval> | undefined;
+	let scrollBy = 0;
 
-	const visible = $derived.by(() => {
-		const q = filter.trim().toLowerCase();
-		return q ? bots.filter((b) => `${b.name} ${b.role} ${b.title}`.toLowerCase().includes(q)) : bots;
-	});
+	const searching = $derived(filter.trim() !== '');
+	const grouped = $derived(groups.length > 0);
+	const visible = $derived(bots.filter((b) => matches(b, groups, filter)));
+	const menuBot = $derived(menu ? bots.find((b) => b.id === menu?.id) : undefined);
 
 	// Requests can wait in sections and schedules too, so their heading shows while any request waits.
-	const groups = $derived(
+	const states = $derived(
 		GROUPS.map((g) => ({
 			label: g.label,
 			waiting: g.label === GROUPS[0].label,
 			bots: visible.filter((b) => inGroup(g.states, b.state))
-		})).filter((g) => g.bots.length > 0 || (g.waiting && !filter.trim() && app.pending.length > 0))
+		})).filter((g) => g.bots.length > 0 || (g.waiting && !searching && app.pending.length > 0))
 	);
+
+	// While a bot is dragged out of a group there is always somewhere to drop it for none.
+	const arranged = $derived(
+		arrange(bots, groups, {
+			filter,
+			folded: folds,
+			selectedId,
+			keepNoGroup: drag?.kind === 'bot' && drag.from !== NO_GROUP
+		})
+	);
+	const showWaiting = $derived(arranged.waiting.length > 0 || (!searching && app.pending.length > 0));
+	const insertAt = $derived(drag?.kind === 'group' ? drag.to : null);
 
 	// One line stands for the whole rail when a search finds nothing anywhere it looks.
 	const nothingMatches = $derived.by(() => {
@@ -82,7 +129,11 @@
 		);
 	});
 
-	const order = $derived(groups.flatMap((g) => g.bots.map((b) => b.id)));
+	const order = $derived(
+		(grouped ? [...arranged.waiting, ...arranged.sections.flatMap((s) => s.bots)] : states.flatMap((g) => g.bots)).map(
+			(b) => b.id
+		)
+	);
 
 	// One tab stop for the whole list: the selected row, or the first visible one.
 	const tabStop = $derived(selectedId && order.includes(selectedId) ? selectedId : order[0]);
@@ -137,6 +188,158 @@
 		remeasure();
 	});
 
+	// A heading's question or a name field moves the rows under it too.
+	$effect(() => {
+		if (!blocks) return;
+		const watcher = new ResizeObserver(remeasure);
+		watcher.observe(blocks);
+		return () => watcher.disconnect();
+	});
+
+	function toggle(id: string) {
+		if (searching || dragged) return;
+		folds = folds.includes(id) ? folds.filter((x) => x !== id) : [...folds, id];
+		storeFolds(folds);
+	}
+
+	function refused(error: unknown) {
+		app.lastError = toError(error).message;
+	}
+
+	function put(bot: string, section: string): Promise<void> {
+		return setBotGroup(bot, section === NO_GROUP ? null : section).then(() => {}, refused);
+	}
+
+	/** Makes the group being named, and puts in it the bot that was dropped to start it. */
+	async function createGroup(name: string) {
+		const group = await newGroup(name);
+		const bot = naming?.bot;
+		naming = null;
+		if (bot) put(bot, group.id);
+	}
+
+	function shift(id: string, by: -1 | 1) {
+		const ids = groups.map((g) => g.id);
+		const from = ids.indexOf(id);
+		const to = from + by;
+		if (from < 0 || to < 0 || to >= ids.length) return;
+		[ids[from], ids[to]] = [ids[to], ids[from]];
+		orderGroups(ids).catch(refused);
+	}
+
+	function openMenu(bot: BotView, x?: number, y?: number) {
+		const box = rows[bot.id]?.getBoundingClientRect();
+		const inside = box && x !== undefined && y !== undefined && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+		// Opened from the keyboard, the menu hangs from the row.
+		menu = inside ? { id: bot.id, x: x!, y: y! } : { id: bot.id, x: (box?.left ?? 0) + 56, y: (box?.bottom ?? 0) - 8 };
+	}
+
+	function closeMenu(refocus: boolean) {
+		const id = menu?.id;
+		menu = null;
+		if (refocus && id) rows[id]?.focus();
+	}
+
+	// The row is drawn again under its new group, so the cursor is put back on it afterwards.
+	async function chooseGroup(bot: BotView, section: string) {
+		closeMenu(true);
+		if (section === sectionOf(bot, groups)) return;
+		await put(bot.id, section);
+		await tick();
+		rows[bot.id]?.focus();
+	}
+
+	async function createGroupFor(bot: BotView, name: string) {
+		const group = await newGroup(name);
+		await setBotGroup(bot.id, group.id);
+		menu = null;
+		await tick();
+		rows[bot.id]?.focus();
+	}
+
+	// A press on a row or a group's heading becomes a drag once the pointer has travelled.
+	function press(event: PointerEvent, kind: 'bot' | 'group', id: string, name: string) {
+		dragged = false;
+		if (event.button !== 0 || event.pointerType === 'touch') return;
+		if (kind === 'group' && searching) return;
+		pressed = { kind, id, name, x: event.clientX, y: event.clientY };
+	}
+
+	function ondragmove(event: PointerEvent) {
+		if (!pressed) return;
+		if (!drag) {
+			if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < DRAG_START) return;
+			const bot = bots.find((b) => b.id === pressed?.id);
+			dragged = true;
+			menu = null;
+			drag =
+				pressed.kind === 'bot'
+					? { kind: 'bot', id: pressed.id, name: pressed.name, from: bot ? sectionOf(bot, groups) : NO_GROUP, over: null }
+					: { kind: 'group', id: pressed.id, name: pressed.name, to: null };
+		}
+		ghost = { x: event.clientX, y: event.clientY };
+		aim();
+		scrollNear(event.clientY);
+	}
+
+	/** Works out what the pointer is over: a section for a bot, a place in the order for a group. */
+	function aim() {
+		if (!drag || !list) return;
+		if (drag.kind === 'bot') {
+			const under = document.elementFromPoint(ghost.x, ghost.y)?.closest<HTMLElement>('[data-drop]');
+			const over = under && list.contains(under) ? (under.dataset.drop ?? null) : null;
+			drag.over = over === drag.from ? null : over;
+			return;
+		}
+		const heads = [...list.querySelectorAll<HTMLElement>('[data-group]')];
+		const before = heads.findIndex((el) => {
+			const box = el.getBoundingClientRect();
+			return ghost.y < box.top + box.height / 2;
+		});
+		const to = before < 0 ? heads.length : before;
+		const from = groups.findIndex((g) => g.id === drag?.id);
+		drag.to = to === from || to === from + 1 ? null : to;
+	}
+
+	function scrollNear(y: number) {
+		const box = list?.getBoundingClientRect();
+		scrollBy = !box ? 0 : y < box.top + EDGE ? -STEP : y > box.bottom - EDGE ? STEP : 0;
+		if (scrollBy === 0) {
+			clearInterval(scrolling);
+			scrolling = undefined;
+			return;
+		}
+		scrolling ??= setInterval(() => {
+			if (list) list.scrollTop += scrollBy;
+			aim();
+		}, 16);
+	}
+
+	function endDrag() {
+		pressed = null;
+		drag = null;
+		clearInterval(scrolling);
+		scrolling = undefined;
+	}
+
+	function ondragend() {
+		const done = drag;
+		endDrag();
+		if (!done) return;
+		if (done.kind === 'bot') {
+			if (done.over === NEW) naming = { bot: done.id };
+			else if (done.over !== null) put(done.id, done.over);
+		} else if (done.to !== null) {
+			orderGroups(moved(groups.map((g) => g.id), done.id, done.to)).catch(refused);
+		}
+	}
+
+	function ondragkeydown(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || !drag) return;
+		event.preventDefault();
+		endDrag();
+	}
+
 	export function focusFilter() {
 		filterInput?.focus();
 		filterInput?.select();
@@ -160,6 +363,10 @@
 		if (event.key in keys) {
 			event.preventDefault();
 			move(keys[event.key]);
+		} else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+			event.preventDefault();
+			const bot = bots.find((b) => b.id === id);
+			if (bot) openMenu(bot);
 		} else if (startsTyping(event)) {
 			// The key is left alone, so the letter lands in the message box.
 			oncompose();
@@ -186,8 +393,90 @@
 	}
 </script>
 
-<nav class="rail" aria-label="Bots" {onpointermove} onpointerleave={leave}>
-	<div class="list" onscroll={remeasure}>
+<svelte:window
+	onpointermove={ondragmove}
+	onpointerup={ondragend}
+	onpointercancel={endDrag}
+	onblur={endDrag}
+	onkeydown={ondragkeydown}
+/>
+
+{#snippet rowsOf(shown: BotView[], apart: boolean)}
+	<ul>
+		{#each shown as bot (bot.id)}
+			{@const f = fact(bot, app.now)}
+			{@const mood = moodOf(bot, bot.id in alive.cheers)}
+			<li>
+				<button
+					bind:this={rows[bot.id]}
+					type="button"
+					class="row"
+					class:selected={bot.id === selectedId}
+					class:lifted={drag?.kind === 'bot' && drag.id === bot.id}
+					tabindex={bot.id === tabStop ? 0 : -1}
+					aria-current={bot.id === selectedId ? 'true' : undefined}
+					onclick={() => {
+						if (dragged) return;
+						// A newly chosen bot hops when the choice lands; the chosen one hops now.
+						if (motion.choice === 'steps' || bot.id === selectedId) hop(bot.id);
+						onselect(bot.id);
+					}}
+					onkeydown={(e) => onrowkeydown(e, bot.id)}
+					onpointerdown={(e) => press(e, 'bot', bot.id, bot.name)}
+					oncontextmenu={(e) => {
+						e.preventDefault();
+						openMenu(bot, e.clientX, e.clientY);
+					}}
+					onpointerenter={(e) => {
+						if (e.pointerType !== 'touch') hover(bot.id);
+					}}
+					onpointerleave={() => hover(null)}
+				>
+					<span
+						class="face"
+						class:hop={bot.id === hopping}
+						onanimationend={(e) => {
+							// The face's own parts animate too; only the hop's end counts.
+							if (e.target === e.currentTarget && hopping === bot.id) hopping = null;
+						}}
+					>
+						<Critter name={bot.look} {mood} size={faces().list} bot={bot.id} lively />
+					</span>
+					<span class="name">{bot.name}</span>
+					<span class="fact {f.tone}"
+						><span class="word">{f.text}</span>{#if f.time}<span class="time">{f.time}</span>{/if}</span
+					>
+					<span class="task">{(apart ? waitingLine(bot, groups) : bot.role || bot.title) || 'No messages yet'}</span>
+				</button>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
+{#snippet stateBlock(label: string, waiting: boolean, shown: BotView[])}
+	<section aria-label={label}>
+		<h2>
+			{#if waiting && app.pending.length > 0}
+				<button
+					type="button"
+					class="inbox"
+					title="Show every request waiting on you"
+					aria-label={app.pending.length === 1
+						? 'Show the request waiting on you'
+						: `Show all ${app.pending.length} requests waiting on you`}
+					onclick={oninbox}>{label}</button
+				>
+			{:else}
+				<span>{label}</span>
+			{/if}
+			{#if shown.length > 0}<span>{shown.length}</span>{/if}
+		</h2>
+		{@render rowsOf(shown, waiting && grouped)}
+	</section>
+{/snippet}
+
+<nav class="rail" class:dragging={drag !== null} aria-label="Bots" {onpointermove} onpointerleave={leave}>
+	<div class="list" bind:this={list} onscroll={remeasure}>
 		<div class="top">
 			<label class="field">
 				<span class="visually-hidden">Find</span>
@@ -197,77 +486,60 @@
 			<button class="new" type="button" onclick={onnew}>New <kbd>Ctrl+N</kbd></button>
 		</div>
 
-		{#each groups as group (group.label)}
-			<section aria-label={group.label}>
-				<h2>
-					{#if group.waiting && app.pending.length > 0}
-						<button
-							type="button"
-							class="inbox"
-							title="Show every request waiting on you"
-							aria-label={app.pending.length === 1
-								? 'Show the request waiting on you'
-								: `Show all ${app.pending.length} requests waiting on you`}
-							onclick={oninbox}>{group.label}</button
-						>
+		<div bind:this={blocks}>
+			{#if grouped}
+				{#if showWaiting}
+					{@render stateBlock(GROUPS[0].label, true, arranged.waiting)}
+				{/if}
+				{#each arranged.sections as section, i (section.id)}
+					{@const own = section.id !== NO_GROUP}
+					<section
+						class="group"
+						class:over={drag?.kind === 'bot' && drag.over === section.id}
+						class:lifted={drag?.kind === 'group' && drag.id === section.id}
+						class:before={insertAt === i}
+						class:after={insertAt === groups.length && i === groups.length - 1}
+						data-drop={section.id}
+						data-group={own ? section.id : undefined}
+						aria-label={section.name}
+					>
+						<GroupHead
+							{section}
+							{own}
+							dragging={drag !== null}
+							ontoggle={() => toggle(section.id)}
+							onnew={() => onnewin(section.id)}
+							onrename={async (name) => void (await renameGroup(section.id, name))}
+							ondelete={() => deleteGroup(section.id)}
+							onshift={(by) => shift(section.id, by)}
+							ongrab={(e) => press(e, 'group', section.id, section.name)}
+						/>
+						{#if section.bots.length > 0}
+							{@render rowsOf(section.bots, false)}
+						{:else if own && section.total === 0 && !section.folded}
+							<p class="hint">No bots here yet. Drag one in.</p>
+						{/if}
+					</section>
+				{/each}
+			{:else}
+				{#each states as state (state.label)}
+					{@render stateBlock(state.label, state.waiting, state.bots)}
+				{/each}
+			{/if}
+			{#if nothingMatches}
+				<p class="none">Nothing matches "{filter.trim()}".</p>
+			{/if}
+
+			{#if !searching && bots.length > 0}
+				<div class="more" class:naming={naming !== null} class:over={drag?.kind === 'bot' && drag.over === NEW} data-drop={NEW}>
+					{#if naming}
+						<GroupNameInput label="New group" oncommit={createGroup} oncancel={() => (naming = null)} />
 					{:else}
-						<span>{group.label}</span>
+						<button type="button" class="add" onclick={() => (naming = { bot: null })}>New group</button>
 					{/if}
-					{#if group.bots.length > 0}<span>{group.bots.length}</span>{/if}
-				</h2>
-				<ul>
-					{#each group.bots as bot (bot.id)}
-						{@const f = fact(bot, app.now)}
-						{@const mood = moodOf(bot, bot.id in alive.cheers)}
-						<li>
-							<button
-								bind:this={rows[bot.id]}
-								type="button"
-								class="row"
-								class:selected={bot.id === selectedId}
-								tabindex={bot.id === tabStop ? 0 : -1}
-								aria-current={bot.id === selectedId ? 'true' : undefined}
-								onclick={() => {
-									// A newly chosen bot hops when the choice lands; the chosen one hops now.
-									if (motion.choice === 'steps' || bot.id === selectedId) hop(bot.id);
-									onselect(bot.id);
-								}}
-								onkeydown={(e) => onrowkeydown(e, bot.id)}
-								onpointerenter={(e) => {
-									if (e.pointerType !== 'touch') hover(bot.id);
-								}}
-								onpointerleave={() => hover(null)}
-							>
-								<span
-									class="face"
-									class:hop={bot.id === hopping}
-									onanimationend={(e) => {
-										// The face's own parts animate too; only the hop's end counts.
-										if (e.target === e.currentTarget && hopping === bot.id) hopping = null;
-									}}
-								>
-									<Critter
-										name={bot.look}
-										{mood}
-										size={faces().list}
-										bot={bot.id}
-										lively
-									/>
-								</span>
-								<span class="name">{bot.name}</span>
-								<span class="fact {f.tone}"
-									><span class="word">{f.text}</span>{#if f.time}<span class="time">{f.time}</span>{/if}</span
-								>
-								<span class="task">{bot.role || bot.title || 'No messages yet'}</span>
-							</button>
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/each}
-		{#if nothingMatches}
-			<p class="none">Nothing matches "{filter.trim()}".</p>
-		{/if}
+				</div>
+			{/if}
+		</div>
 
 		<SchedulesSection
 			bind:open={schedulesOpen}
@@ -284,6 +556,21 @@
 	</div>
 	{@render foot()}
 </nav>
+
+{#if menu && menuBot}
+	<GroupMenu
+		bot={menuBot}
+		{groups}
+		at={menu}
+		onchoose={(section) => chooseGroup(menuBot, section)}
+		oncreate={(name) => createGroupFor(menuBot, name)}
+		onclose={closeMenu}
+	/>
+{/if}
+
+{#if drag}
+	<div class="ghost" aria-hidden="true" style:transform="translate({ghost.x + 14}px, {ghost.y + 12}px)">{drag.name}</div>
+{/if}
 
 <style>
 	/* The edge is an inset shadow so the selected row's background can cover it. */
@@ -523,5 +810,122 @@
 	.none {
 		padding: 12px 8px;
 		color: var(--faint);
+	}
+
+	/* A group is a heading you can fold with its bots under it. */
+	.group {
+		position: relative;
+		margin-top: 8px;
+		border-radius: var(--radius-m) 0 0 var(--radius-m);
+	}
+
+	.hint {
+		margin-right: 8px;
+		padding: 2px 8px 6px 26px;
+		color: var(--faint);
+		font-size: var(--text-s);
+	}
+
+	/* Where a dragged bot would land: a frame around the whole group, clear of the rail's edge. */
+	.group.over::after,
+	.more.over::after {
+		content: '';
+		position: absolute;
+		inset: -3px 8px -3px 0;
+		border: 1px solid var(--live);
+		border-radius: var(--radius-m);
+		background: color-mix(in srgb, var(--live) 8%, transparent);
+		pointer-events: none;
+	}
+
+	.more.over::after {
+		inset: 0;
+	}
+
+	/* Where a dragged group would land. */
+	.group.before::before,
+	.group.after::after {
+		content: '';
+		position: absolute;
+		left: 0;
+		right: 8px;
+		height: 2px;
+		border-radius: 1px;
+		background: var(--live);
+	}
+
+	.group.before::before {
+		top: -5px;
+	}
+
+	.group.after::after {
+		bottom: -5px;
+	}
+
+	.lifted {
+		opacity: 0.45;
+	}
+
+	.more {
+		position: relative;
+		display: flex;
+		margin: 8px 8px 0 0;
+		border-radius: var(--radius-m);
+	}
+
+	/* The name field starts where the headings' names do. */
+	.more.naming {
+		padding-left: 19px;
+	}
+
+	.add {
+		flex: 1;
+		min-height: var(--target);
+		padding: 0 8px 0 26px;
+		border-radius: var(--radius-m);
+		color: var(--faint);
+		font-size: var(--text-s);
+		text-align: left;
+	}
+
+	.add:hover {
+		background: var(--hover);
+		color: var(--ink);
+	}
+
+	.rail.dragging {
+		user-select: none;
+		cursor: grabbing;
+	}
+
+	.rail.dragging :global(button) {
+		cursor: grabbing;
+	}
+
+	/* Only the frame says where a drop would land, so nothing under the pointer lights up. */
+	.rail.dragging .row:not(.selected):hover,
+	.rail.dragging :global(.disclosure:hover) {
+		background: none;
+	}
+
+	/* The name of what is dragged, beside the pointer. It never takes the pointer itself. */
+	.ghost {
+		position: fixed;
+		top: 0;
+		left: 0;
+		z-index: 30;
+		max-width: 220px;
+		padding: 2px 8px;
+		border: 1px solid var(--control);
+		border-radius: var(--radius-m);
+		background: var(--panel);
+		color: var(--ink);
+		font-size: var(--text-s);
+		font-weight: 600;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		pointer-events: none;
+		will-change: transform;
 	}
 </style>

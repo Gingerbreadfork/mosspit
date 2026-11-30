@@ -10,7 +10,7 @@ use crate::attachment::Attachment;
 use crate::backend::{BackendKind, Capabilities};
 use crate::cost::{Cost, Micros, Price};
 use crate::event::{RequestKind, Usage};
-use crate::ids::{BackendId, BotId, RequestId, ScheduleId, SessionId};
+use crate::ids::{BackendId, BotId, GroupId, RequestId, ScheduleId, SessionId};
 use crate::notify::Moment;
 use crate::run_state::RunState;
 use crate::schedule::{CatchUp, Repeat};
@@ -46,6 +46,8 @@ pub struct BotView {
     pub model: Option<String>,
     /// One line saying what the bot is for. Empty when it has none.
     pub role: String,
+    /// The group it is in, if any.
+    pub group: Option<GroupId>,
     /// The seed the bot's face is drawn from. Never empty: it falls back to the name.
     pub look: String,
     /// Whether a message sent while the bot works goes to the running turn. When false it
@@ -62,6 +64,14 @@ pub struct BotView {
     pub handle: String,
     /// Why its backend and model can't change now, in one sentence. None when they can.
     pub unmovable: Option<String>,
+}
+
+/// One group of bots, in the order the person keeps them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GroupView {
+    pub id: GroupId,
+    pub name: String,
 }
 
 /// One Hermes server's section of the rail.
@@ -404,6 +414,10 @@ pub struct RequestLogView {
 pub enum ViewUpdate {
     Bots {
         bots: Vec<BotView>,
+    },
+    /// Every group, in the person's order.
+    Groups {
+        groups: Vec<GroupView>,
     },
     Backends {
         backends: Vec<BackendView>,

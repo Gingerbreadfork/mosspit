@@ -19,7 +19,7 @@ use crate::attachment::Attachment;
 use crate::backend::{Answer, BackendKind, Capabilities};
 use crate::cost::{Cost, Price};
 use crate::event::{BackendEvent, RequestKind, RequestOutcome, Usage};
-use crate::ids::{AttachmentId, BackendId, BotId, RequestId, SessionId, TurnId};
+use crate::ids::{AttachmentId, BackendId, BotId, GroupId, RequestId, SessionId, TurnId};
 use crate::run_state::RunState;
 
 /// Schema versions in order, each with the SQL that takes the previous version to it.
@@ -37,6 +37,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (11, SCHEMA_V11),
     (12, SCHEMA_V12),
     (13, SCHEMA_V13),
+    (14, SCHEMA_V14),
 ];
 
 const SCHEMA_V1: &str = "
@@ -300,6 +301,19 @@ ALTER TABLE bots ADD COLUMN options TEXT NOT NULL DEFAULT '{}';
 /// the version rises with nothing else changed.
 const SCHEMA_V13: &str = "";
 
+/// Named groups of bots in the person's order, and the group each bot is in. A deleted
+/// group's bots are left in none.
+const SCHEMA_V14: &str = "
+CREATE TABLE groups (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    created_at_ms INTEGER NOT NULL
+);
+
+ALTER TABLE bots ADD COLUMN in_group TEXT REFERENCES groups (id) ON DELETE SET NULL;
+";
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("database error: {0}")]
@@ -376,6 +390,8 @@ pub struct BotRecord {
     pub effort: String,
     /// A bot on an agent's chosen value for each of the agent's options, by option id.
     pub options: BTreeMap<String, String>,
+    /// The group it is in, if any.
+    pub group: Option<GroupId>,
 }
 
 /// One conversation. A bot's conversation takes its identity from the bot; only a trial
@@ -787,8 +803,8 @@ impl Store {
         Ok(())
     }
 
-    /// Inserts or updates a bot. An update keeps the stored current conversation and
-    /// `created_at_ms`; `set_current` changes the current conversation.
+    /// Inserts or updates a bot. An update keeps the stored current conversation, group and
+    /// `created_at_ms`; `set_current` and `set_bot_group` change those.
     pub fn save_bot(&self, bot: &BotRecord) -> Result<(), StoreError> {
         insert_bot(&self.conn(), bot)
     }
@@ -1700,7 +1716,7 @@ fn set_place(
 }
 
 const BOT_COLUMNS: &str = "id, backend, name, model, density, role, instructions, look, current,
-    created_at_ms, handle, folder, access, effort, options";
+    created_at_ms, handle, folder, access, effort, options, in_group";
 
 fn insert_session(conn: &Connection, session: &SessionRecord) -> Result<(), StoreError> {
     conn.execute(
@@ -1761,8 +1777,8 @@ fn insert_session(conn: &Connection, session: &SessionRecord) -> Result<(), Stor
 fn insert_bot(conn: &Connection, bot: &BotRecord) -> Result<(), StoreError> {
     conn.execute(
         "INSERT INTO bots (id, backend, name, model, density, role, instructions, look,
-            current, created_at_ms, handle, folder, access, effort, options)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+            current, created_at_ms, handle, folder, access, effort, options, in_group)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT (id) DO UPDATE SET
             backend = excluded.backend,
             name = excluded.name,
@@ -1792,9 +1808,16 @@ fn insert_bot(conn: &Connection, bot: &BotRecord) -> Result<(), StoreError> {
             bot.access,
             bot.effort,
             serde_json::to_string(&bot.options)?,
+            bot.group.as_ref().map(GroupId::as_str),
         ],
     )
-    .map_err(|e| missing_parent(e, format!("backend {}", bot.backend)))?;
+    .map_err(|e| {
+        let parent = match &bot.group {
+            Some(group) => format!("backend {} or group {group}", bot.backend),
+            None => format!("backend {}", bot.backend),
+        };
+        missing_parent(e, parent)
+    })?;
     Ok(())
 }
 
@@ -2014,6 +2037,7 @@ fn bot_from_row(row: &Row) -> Result<BotRecord, StoreError> {
         access: row.get(12)?,
         effort: row.get(13)?,
         options: json_column(row, 14)?,
+        group: row.get::<_, Option<String>>(15)?.map(GroupId::new),
     })
 }
 
@@ -2057,8 +2081,10 @@ fn usage_from_row(row: &Row) -> Result<UsageRecord, StoreError> {
     })
 }
 
+mod groups;
 mod schedules;
 
+pub use groups::GroupRecord;
 pub use schedules::{Change, NewRun, RunKind, RunOutcome, RunRecord, RunSummary, ScheduleRecord};
 
 #[cfg(test)]

@@ -3,13 +3,13 @@
 use mosspit_core::attachment::{Attachment, AttachmentKind};
 use mosspit_core::backend::Answer;
 use mosspit_core::event::RequestKind;
-use mosspit_core::ids::{AttachmentId, BackendId, BotId, RequestId, SessionId};
+use mosspit_core::ids::{AttachmentId, BackendId, BotId, GroupId, RequestId, SessionId};
 use mosspit_core::run_state::RunState;
 use mosspit_core::store::Density;
 use mosspit_core::thread::{
     Author, LastTurn, RequestView, ThreadItem, ThreadPatch, WaitingState, WaitingView,
 };
-use mosspit_core::view::{BotView, ConversationView, PendingView, ViewUpdate};
+use mosspit_core::view::{BotView, ConversationView, GroupView, PendingView, ViewUpdate};
 
 #[test]
 fn thread_update_uses_the_type_kind_and_op_tags() {
@@ -101,6 +101,7 @@ fn bot_view_uses_snake_case_fields_and_values() {
         backend_label: "Devbox".into(),
         model: Some("qwen3".into()),
         role: "Reviews code".into(),
+        group: Some(GroupId::new("group-1")),
         look: "Fern".into(),
         steers: true,
         strained: false,
@@ -126,6 +127,24 @@ fn bot_view_uses_snake_case_fields_and_values() {
     assert_eq!(json["role"], "Reviews code");
     assert_eq!(json["look"], "Fern");
     assert_eq!(json["steers"], true);
+    assert_eq!(json["group"], "group-1");
+
+    let ungrouped = BotView { group: None, ..bot };
+    assert!(serde_json::to_value(&ungrouped).unwrap()["group"].is_null());
+}
+
+#[test]
+fn groups_update_uses_its_type_tag() {
+    let update = ViewUpdate::Groups {
+        groups: vec![GroupView {
+            id: GroupId::new("group-1"),
+            name: "Garden".into(),
+        }],
+    };
+    let json = serde_json::to_value(&update).unwrap();
+    assert_eq!(json["type"], "groups");
+    assert_eq!(json["groups"][0]["id"], "group-1");
+    assert_eq!(json["groups"][0]["name"], "Garden");
 }
 
 #[test]

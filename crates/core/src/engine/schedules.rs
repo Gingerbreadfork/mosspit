@@ -793,6 +793,7 @@ fn run_row(
         access: bot.map(|b| b.access.clone()).unwrap_or_default(),
         effort: bot.map(|b| b.effort.clone()).unwrap_or_default(),
         options: bot.map(|b| b.options.clone()).unwrap_or_default(),
+        group: None,
     };
     let mut titled = session.clone();
     titled.title = schedule.to_owned();

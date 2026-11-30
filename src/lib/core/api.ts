@@ -28,6 +28,8 @@ import type {
 	ConversationView,
 	Density,
 	ErrorCode,
+	GroupId,
+	GroupView,
 	HermesConversationView,
 	IdentityView,
 	InterviewContext,
@@ -141,9 +143,33 @@ export async function newBot(
 	density: Density,
 	identity: Identity,
 	codex: CodexSettings | null = null,
-	agent: AgentSettings | null = null
+	agent: AgentSettings | null = null,
+	group: GroupId | null = null
 ): Promise<BotView> {
-	return invoke<BotView>('new_bot', { backend, handle, name, model, density, ...identity, codex, agent });
+	return invoke<BotView>('new_bot', { backend, handle, name, model, density, ...identity, codex, agent, group });
+}
+
+export async function newGroup(name: string): Promise<GroupView> {
+	return invoke<GroupView>('new_group', { name });
+}
+
+export async function renameGroup(group: GroupId, name: string): Promise<GroupView> {
+	return invoke<GroupView>('rename_group', { group, name });
+}
+
+/** Deletes a group. Its bots stay, in no group. */
+export async function deleteGroup(group: GroupId): Promise<void> {
+	return invoke<void>('delete_group', { group });
+}
+
+/** Puts the groups in the given order and returns them all. */
+export async function orderGroups(groups: GroupId[]): Promise<GroupView[]> {
+	return invoke<GroupView[]>('order_groups', { groups });
+}
+
+/** Puts a bot in a group, or in none. */
+export async function setBotGroup(bot: BotId, group: GroupId | null): Promise<BotView> {
+	return invoke<BotView>('set_bot_group', { bot, group });
 }
 
 /**
