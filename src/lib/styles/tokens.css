@@ -36,7 +36,7 @@
 	--tag: #1e383d;
 	--tag-ink: #a5dde5;
 	/* How strongly key hints show against the text around them. */
-	--hint: 60%;
+	--hint: 75%;
 }
 
 [data-theme='light'] {
@@ -54,8 +54,8 @@
 	--on-moss: #ffffff;
 	--live: #1f7480;
 	--waiting: #8f5c0e;
-	--waiting-fill: #ffffff;
-	--waiting-rule: #d3d9d6;
+	--waiting-fill: #fdf8ee;
+	--waiting-rule: #e6dcc6;
 	--stuck: #ae3d28;
 	--added: #e3efe0;
 	--removed: #f6e1dc;

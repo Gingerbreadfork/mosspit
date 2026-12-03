@@ -69,12 +69,21 @@
 	}
 
 	.md :global(h1) {
-		font-size: 1.15em;
+		font-size: 1.35em;
 		font-weight: 700;
 	}
 
 	.md :global(h2) {
+		font-size: 1.2em;
+	}
+
+	.md :global(h3) {
 		font-size: 1.07em;
+	}
+
+	/* A heading belongs to what follows it, so the wider gap is above. */
+	.md :global(* + :is(h1, h2, h3)) {
+		margin-top: 1.1em;
 	}
 
 	.md :global(:is(ul, ol)) {

@@ -386,7 +386,7 @@
 	.choice input {
 		min-height: 0;
 		margin: 0;
-		accent-color: var(--moss);
+		accent-color: var(--quiet);
 	}
 
 	.ask {

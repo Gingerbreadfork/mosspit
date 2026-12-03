@@ -75,6 +75,6 @@
 	.choice input {
 		min-height: 0;
 		margin: 3px 0 0;
-		accent-color: var(--moss);
+		accent-color: var(--quiet);
 	}
 </style>

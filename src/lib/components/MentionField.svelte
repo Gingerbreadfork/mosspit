@@ -217,11 +217,12 @@
 				>
 					<Critter name={bot.look} mood={moodOf(bot)} size={22} />
 					<span class="name">{bot.name}</span>
-					<span class="role">{bot.role}</span>
+					<span class="role">{bot.role || bot.title}</span>
+					{#if aside?.(bot)}
+						<span class="aside">{aside(bot)}</span>
+					{/if}
 					{#if on}
 						<kbd>Enter</kbd>
-					{:else if aside?.(bot)}
-						<span class="aside">{aside(bot)}</span>
 					{/if}
 				</div>
 			{/each}
@@ -286,7 +287,7 @@
 	mark {
 		border-radius: var(--radius-s);
 		background: var(--tag);
-		box-shadow: 0 0 0 2px var(--tag);
+		box-shadow: 0 0 0 1px var(--tag);
 		color: var(--tag-ink);
 	}
 
