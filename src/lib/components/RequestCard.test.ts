@@ -33,8 +33,34 @@ describe('the choices on a request card', () => {
 		expect(buttons(['once', 'deny_always'])).toEqual(['Allow once', 'Always deny']);
 	});
 
+	it('puts the session answer between once and always', () => {
+		expect(buttons(['once', 'always', 'session', 'deny'])).toEqual([
+			'Allow once',
+			'Allow for this session',
+			'Always allow',
+			'Deny'
+		]);
+	});
+
 	it('offers Allow once and Deny when the request lists nothing', () => {
 		expect(buttons([])).toEqual(['Allow once', 'Deny']);
+	});
+});
+
+describe('a command the backend flagged', () => {
+	const flagged = () => {
+		const request = { ...approval('rm -rf build'), flagged: true };
+		return render(RequestCard, { props: { botName: 'Fern', request, onanswer: () => {} } }).body;
+	};
+
+	it('says so, and leaves Allow once unfilled', () => {
+		expect(flagged()).toContain('marked this command as risky');
+		expect(flagged()).not.toContain('primary');
+	});
+
+	it('is the only kind that does', () => {
+		expect(html('ls')).not.toContain('marked this command as risky');
+		expect(html('ls')).toContain('primary');
 	});
 });
 

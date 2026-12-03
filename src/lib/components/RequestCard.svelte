@@ -107,31 +107,37 @@
 			<p class="lines" id="{id}-lines">{scrollNote(request.command)}</p>
 		{/if}
 	{/if}
+	{#if request.flagged && !sent}
+		<p class="flagged">The backend marked this command as risky. Read it before you allow it.</p>
+	{/if}
 	{#if sent}
 		<p class="sent" role="status">{sent}</p>
 	{:else}
 		<div class="choices">
 			{#if approval}
+				<!-- The answers that allow run from the narrowest to the widest, and refusing stands apart. -->
 				{#if once}
-					<button type="button" class="primary" onclick={() => onanswer({ type: 'allow_once' })}>
+					<button type="button" class:primary={current && !request.flagged} onclick={() => onanswer({ type: 'allow_once' })}>
 						Allow once {#if current}<kbd>Y</kbd>{/if}
-					</button>
-				{/if}
-				{#if always}
-					<button type="button" onclick={() => onanswer({ type: 'allow_always' })}>
-						Always allow {#if current}<kbd>Shift+Y</kbd>{/if}
 					</button>
 				{/if}
 				{#each extra as choice (choice)}
 					<button type="button" onclick={() => onanswer({ type: 'text', value: choice })}>{choiceLabel(choice)}</button>
 				{/each}
+				{#if always}
+					<button type="button" onclick={() => onanswer({ type: 'allow_always' })}>
+						Always allow {#if current}<kbd>Shift+Y</kbd>{/if}
+					</button>
+				{/if}
 				{#if deny}
-					<button type="button" onclick={() => onanswer({ type: 'deny' })}>
+					<button type="button" class="refuse" onclick={() => onanswer({ type: 'deny' })}>
 						Deny {#if current}<kbd>N</kbd>{/if}
 					</button>
 				{/if}
 				{#if denyAlways}
-					<button type="button" onclick={() => onanswer({ type: 'text', value: 'deny_always' })}>{choiceLabel('deny_always')}</button>
+					<button type="button" class:refuse={!deny} onclick={() => onanswer({ type: 'text', value: 'deny_always' })}
+						>{choiceLabel('deny_always')}</button
+					>
 				{/if}
 			{:else}
 				{#each request.choices as choice (choice)}
@@ -213,6 +219,12 @@
 		font-size: var(--text-s);
 	}
 
+	.flagged {
+		margin: 6px 12px 0;
+		color: var(--stuck);
+		font-size: var(--text-s);
+	}
+
 	.card:not(.current) .command {
 		border-color: var(--rule);
 	}
@@ -273,6 +285,10 @@
 
 	.choices button:active {
 		translate: 0 1px;
+	}
+
+	.choices .refuse {
+		margin-left: 10px;
 	}
 
 	.choices .primary {
