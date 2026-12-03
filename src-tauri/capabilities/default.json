@@ -12,6 +12,7 @@
     "allow-subscribe",
     "allow-test-backend",
     "allow-add-backend",
+    "allow-update-backend",
     "allow-remove-backend",
     "allow-set-backend-note",
     "allow-models",

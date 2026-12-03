@@ -1316,3 +1316,52 @@ mod abilities {
         assert!(server.requests().is_empty());
     }
 }
+
+#[tokio::test]
+async fn a_bot_on_a_hermes_bot_follows_its_server_to_a_new_address() {
+    let old = FakeServer::start().await;
+    let new = FakeServer::start().await;
+    let rig = rig();
+    let backend = rig.hermes_server(&old).await;
+    rig.add_hermes_bot(&old, &backend, "researcher").await;
+    let bot = rig
+        .engine
+        .new_bot(NewBot {
+            handle: "researcher".into(),
+            backend: backend.clone(),
+            name: "Fern".into(),
+            model: None,
+            density: Density::Desk,
+            role: String::new(),
+            instructions: String::new(),
+            look: String::new(),
+            codex: None,
+            agent: None,
+            group: None,
+        })
+        .unwrap();
+    hermes_run(&old, "run_a", "Before");
+    rig.engine.send(&bot.conversation, "One").await.unwrap();
+    rig.wait_for(&bot.conversation, RunState::Done).await;
+
+    rig.engine
+        .update_backend(
+            &backend,
+            BackendChange {
+                label: "Home".into(),
+                base_url: new.url(),
+                key: None,
+                forget_key: false,
+            },
+        )
+        .await
+        .unwrap();
+    hermes_run(&new, "run_b", "After");
+    rig.engine.send(&bot.conversation, "Two").await.unwrap();
+    rig.wait_for_text(&bot.conversation, "Bot: After").await;
+
+    assert_eq!(bodies(&old, "/p/researcher/v1/runs").len(), 1);
+    assert_eq!(bodies(&new, "/p/researcher/v1/runs").len(), 1);
+    let sent = bearer(&new, "/p/researcher/v1/runs");
+    assert!(!sent.is_empty() && sent.iter().all(|key| *key == format!("Bearer {KEY}")));
+}

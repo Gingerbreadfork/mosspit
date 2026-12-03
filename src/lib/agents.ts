@@ -13,7 +13,7 @@ export const COMMAND_HINT =
 	'The program and its arguments, as you would type them. Mosspit never gives them to a shell, and asks you before it first runs them.';
 
 /** What the Kind list holds: a kind, or one agent by its id. */
-export type KindChoice = 'hermes' | 'open_ai' | 'codex' | `acp:${string}`;
+export type KindChoice = 'hermes' | 'open_ai' | 'codex' | 'claude_code' | `acp:${string}`;
 
 export function agentChoice(id: string): KindChoice {
 	return `acp:${id}`;

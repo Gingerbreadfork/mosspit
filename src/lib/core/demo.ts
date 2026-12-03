@@ -3080,10 +3080,48 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 			emit({ type: 'backends', backends: structuredClone(backends) });
 			return structuredClone(b);
 		}
+		case 'update_backend': {
+			await wait(300);
+			const b = backends.find((x) => x.id === args.backend);
+			if (!b) fail('not_found', 'That backend no longer exists.');
+			const label = (args.label as string).trim();
+			if (!label) fail('invalid', 'Give the backend a name.');
+			const http = b.kind === 'hermes' || b.kind === 'open_ai';
+			const address = http ? (args.baseUrl as string).trim() : b.base_url;
+			const key = http ? ((args.key as string | null) ?? '').trim() : '';
+			const forget = http && !key && (args.forgetKey as boolean) && b.has_key;
+			if (address !== b.base_url || key || forget) {
+				const names = [...bots, ...hermesRows, ...runRows]
+					.filter((r) => r.backend === b.id && isBusy(r.state))
+					.map((r) => r.name)
+					.filter((name, i, all) => all.indexOf(name) === i);
+				const last = names.pop();
+				if (last) {
+					fail(
+						'busy',
+						names.length === 0
+							? `${last} is working. Change this backend when it is done.`
+							: `${names.join(', ')} and ${last} are working. Change this backend when they are done.`
+					);
+				}
+				if (address !== b.base_url) probe(b.kind, address);
+			}
+			b.label = label;
+			b.base_url = address;
+			if (key) b.has_key = true;
+			if (forget) b.has_key = false;
+			for (const r of [...bots, ...hermesRows, ...runRows]) if (r.backend === b.id) r.backend_label = label;
+			emit({ type: 'backends', backends: structuredClone(backends) });
+			emitBots();
+			emitHermes();
+			emitSchedules();
+			return structuredClone(b);
+		}
 		case 'remove_backend': {
 			const id = args.backend as string;
-			const users = bots.filter((b) => b.backend === id).length;
-			if (users > 0) fail('invalid', `This backend is still used by ${users} ${users === 1 ? 'bot' : 'bots'}. Delete them first.`);
+			const label = backends.find((x) => x.id === id)?.label ?? 'This backend';
+			const users = bots.filter((x) => x.backend === id).map((x) => x.name);
+			if (users.length > 0) fail('invalid', `${label} is still used by ${users.join(', ')}. Move or delete those bots first.`);
 			for (const r of hermesRows.filter((x) => x.backend === id)) {
 				cancel(r.conversation);
 				delete sessions[r.conversation];

@@ -911,3 +911,28 @@ async fn an_effort_set_alone_reaches_codex_with_the_next_turn_and_only_one_the_m
     let (_, turn) = begin(&mut peer, "thread-1", "turn-1").await;
     assert_eq!(turn["params"]["effort"], "high");
 }
+
+#[tokio::test]
+async fn a_chatgpt_backend_takes_a_new_name_and_nothing_else() {
+    let mut rig = rig();
+    let (backend, mut peer) = rig.backend().await;
+
+    let changed = rig
+        .engine
+        .update_backend(
+            &backend.id,
+            BackendChange {
+                label: "Work ChatGPT".into(),
+                base_url: "http://elsewhere".into(),
+                key: Some(Secret::new("sk-ignored")),
+                forget_key: true,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(changed.label, "Work ChatGPT");
+    assert_eq!(changed.base_url, backend.base_url);
+    assert!(!changed.has_key);
+    assert!(peer.quiet().await);
+}

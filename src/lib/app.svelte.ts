@@ -800,6 +800,12 @@ export async function addBackend(
 	return view;
 }
 
+export async function updateBackend(id: string, label: string, address: string, key: string | null, forgetKey: boolean) {
+	const view = await call(() => core.updateBackend(id, label, address, key, forgetKey));
+	app.backends = app.backends.map((b) => (b.id === view.id ? view : b));
+	return view;
+}
+
 export async function removeBackend(id: string) {
 	await call(() => core.removeBackend(id));
 	app.backends = app.backends.filter((b) => b.id !== id);

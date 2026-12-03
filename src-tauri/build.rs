@@ -4,6 +4,7 @@ const COMMANDS: &[&str] = &[
     "subscribe",
     "test_backend",
     "add_backend",
+    "update_backend",
     "remove_backend",
     "set_backend_note",
     "models",

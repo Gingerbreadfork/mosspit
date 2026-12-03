@@ -658,6 +658,24 @@ impl Store {
         Ok(())
     }
 
+    /// Sets a backend's name, address and key reference.
+    pub fn update_backend(
+        &self,
+        id: &BackendId,
+        label: &str,
+        base_url: &str,
+        key_ref: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let changed = self.conn().execute(
+            "UPDATE backends SET label = ?2, base_url = ?3, key_ref = ?4 WHERE id = ?1",
+            params![id.as_str(), label, base_url, key_ref],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::NotFound(format!("backend {id}")));
+        }
+        Ok(())
+    }
+
     /// Deletes a backend. Refused with `InUse` while any bot or session uses it.
     pub fn delete_backend(&self, id: &BackendId) -> Result<(), StoreError> {
         let mut conn = self.conn();

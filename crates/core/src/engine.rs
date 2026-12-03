@@ -1,7 +1,7 @@
 //! The session engine: runs turns, keeps each conversation's state and thread, and tells the UI
 //! what changed.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -156,6 +156,15 @@ pub struct NewBackend {
     pub key: Option<Secret>,
     /// For an agent backend, the named agent's id or "other". Ignored by other kinds.
     pub agent: String,
+}
+
+/// A change to a backend. The address and key apply only to Hermes and OpenAI-compatible
+/// backends. `key` none keeps the stored key unless `forget_key` is set.
+pub struct BackendChange {
+    pub label: String,
+    pub base_url: String,
+    pub key: Option<Secret>,
+    pub forget_key: bool,
 }
 
 pub struct NewBot {
@@ -646,6 +655,151 @@ impl Engine {
         Ok(self.backend_view(&self.backend_record(id)?))
     }
 
+    /// Changes a backend's name and, for a Hermes or OpenAI-compatible one, its address and
+    /// key. A change of address or key is refused while a turn on the backend is open, and
+    /// the backend's adapters are built again for the next turn.
+    pub async fn update_backend(
+        &self,
+        id: &BackendId,
+        change: BackendChange,
+    ) -> Result<BackendView, EngineError> {
+        let record = self.backend_record(id)?;
+        let label = change.label.trim();
+        if label.is_empty() {
+            return Err(EngineError::Invalid("Give the backend a name.".into()));
+        }
+        let http = matches!(record.kind, BackendKind::Hermes | BackendKind::OpenAi);
+        let base_url = if http {
+            change.base_url.trim()
+        } else {
+            record.base_url.as_str()
+        };
+        let moved = base_url != record.base_url;
+        let key = change
+            .key
+            .filter(|key| http && !key.expose().trim().is_empty());
+        let forget = http && key.is_none() && change.forget_key && record.key_ref.is_some();
+        let replaced = key.is_some();
+        if !moved && !replaced && !forget {
+            self.inner.store.update_backend(
+                id,
+                label,
+                &record.base_url,
+                record.key_ref.as_deref(),
+            )?;
+            self.emit_renamed();
+            return Ok(self.backend_view(&self.backend_record(id)?));
+        }
+        self.ensure_backend_idle(id)?;
+        let secret = match (&key, &record.key_ref) {
+            (Some(key), _) => Some(key.clone()),
+            (None, Some(name)) if !forget => {
+                let name = name.clone();
+                self.with_keys(move |keys| keys.get(&name)).await?
+            }
+            _ => None,
+        };
+        let built = build_agent(record.kind, base_url, secret, "", self.timeouts())?;
+        let key_ref = match key {
+            Some(key) => {
+                let name = record
+                    .key_ref
+                    .clone()
+                    .unwrap_or_else(|| format!("backend/{id}"));
+                self.with_keys({
+                    let name = name.clone();
+                    move |keys| keys.set(&name, &key)
+                })
+                .await?;
+                Some(name)
+            }
+            None if forget => None,
+            None => record.key_ref.clone(),
+        };
+        {
+            let _switching = lock(&self.inner.switching);
+            self.ensure_backend_idle(id)?;
+            self.inner
+                .store
+                .update_backend(id, label, base_url, key_ref.as_deref())?;
+            lock(&self.inner.backends).retain(|(backend, _), _| backend != id);
+            lock(&self.inner.hermes).retain(|(backend, _), _| backend != id);
+            let sessions: HashSet<SessionId> = self
+                .inner
+                .store
+                .sessions()?
+                .into_iter()
+                .filter(|session| &session.backend == id)
+                .map(|session| session.id)
+                .collect();
+            for (session, state) in lock(&self.inner.live).iter_mut() {
+                if sessions.contains(session) {
+                    state.adapter = None;
+                }
+            }
+            self.keep_agent(id, "", built);
+        }
+        if forget && let Some(name) = record.key_ref {
+            self.with_keys(move |keys| keys.delete(&name)).await?;
+        }
+        let at = moved.then(|| log::Endpoint::of(base_url));
+        let what = if forget {
+            "removed"
+        } else if replaced {
+            "replaced"
+        } else {
+            "kept"
+        };
+        log::backend_changed(id, record.kind, at, what);
+        self.emit_renamed();
+        Ok(self.backend_view(&self.backend_record(id)?))
+    }
+
+    /// Tells the UI about every view that shows a backend's name.
+    fn emit_renamed(&self) {
+        self.emit_backends();
+        self.emit_hermes();
+        self.emit_bots();
+        self.emit_schedules();
+    }
+
+    /// Refuses with a sentence naming the bots while any conversation on a backend has a turn
+    /// open, a request waiting or a message about to start one.
+    fn ensure_backend_idle(&self, id: &BackendId) -> Result<(), EngineError> {
+        let live = lock(&self.inner.live);
+        let mut names: Vec<String> = Vec::new();
+        for session in self.inner.store.sessions()? {
+            if &session.backend != id {
+                continue;
+            }
+            let busy = match live.get(&session.id) {
+                Some(state) => state.tracker.active() || state.carry,
+                None => was_running(session.state),
+            };
+            if !busy {
+                continue;
+            }
+            let name = match live.get(&session.id) {
+                Some(state) => state.name.clone(),
+                None => self.who(&session)?.name,
+            };
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        let Some((last, rest)) = names.split_last() else {
+            return Ok(());
+        };
+        Err(EngineError::Occupied(if rest.is_empty() {
+            format!("{last} is working. Change this backend when it is done.")
+        } else {
+            format!(
+                "{} and {last} are working. Change this backend when they are done.",
+                rest.join(", ")
+            )
+        }))
+    }
+
     /// Removes a backend and its key. Refused while any bot still uses it.
     pub async fn remove_backend(&self, id: &BackendId) -> Result<(), EngineError> {
         let record = self.backend_record(id)?;
@@ -659,7 +813,7 @@ impl Engine {
             .collect();
         if !users.is_empty() {
             return Err(EngineError::Invalid(format!(
-                "{} is still used by {}. Delete those bots first.",
+                "{} is still used by {}. Move or delete those bots first.",
                 record.label,
                 users.join(", ")
             )));
@@ -4830,6 +4984,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod backend_tests;
 
 #[cfg(test)]
 mod fault_tests;

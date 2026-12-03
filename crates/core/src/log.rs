@@ -538,6 +538,22 @@ pub fn backend_added(id: &BackendId, kind: BackendKind, at: Endpoint) {
     );
 }
 
+/// A backend was changed. `at` is its new address when that changed, and `key` says what
+/// happened to its key: "kept", "replaced" or "removed".
+pub fn backend_changed(id: &BackendId, kind: BackendKind, at: Option<Endpoint>, key: &'static str) {
+    let at = at.as_ref();
+    info!(
+        target: area::BACKEND,
+        backend = safe_id(id.as_str()),
+        kind = kind_name(kind),
+        scheme = at.map(|at| at.scheme),
+        port = at.and_then(|at| at.port),
+        reach = at.map(|at| at.reach.name()),
+        key,
+        "changed"
+    );
+}
+
 pub fn backend_removed(id: &BackendId, kind: BackendKind) {
     info!(
         target: area::BACKEND,

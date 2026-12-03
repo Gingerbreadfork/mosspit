@@ -9,7 +9,8 @@ use mosspit_core::attachment::Attachment;
 use mosspit_core::backend::{Answer, BackendKind, Probe, Secret};
 use mosspit_core::cost::{Billing, Micros, Price};
 use mosspit_core::engine::{
-    AttachTo, EditBot, Engine, EngineError, MoveBot, NewBackend, NewBot, ScheduleDraft, TrialDraft,
+    AttachTo, BackendChange, EditBot, Engine, EngineError, MoveBot, NewBackend, NewBot,
+    ScheduleDraft, TrialDraft,
 };
 use mosspit_core::ids::{
     AttachmentId, BackendId, BotId, GroupId, RequestId, ScheduleId, SessionId,
@@ -113,6 +114,26 @@ pub async fn add_backend(
         agent,
     };
     Ok(core.engine.add_backend(new).await?)
+}
+
+/// Changes a backend's name and, for a Hermes or OpenAI-compatible one, its address and key.
+/// No key keeps the stored one unless `forget_key` is set.
+#[tauri::command]
+pub async fn update_backend(
+    core: State<'_, Core>,
+    backend: BackendId,
+    label: String,
+    base_url: String,
+    key: Option<String>,
+    forget_key: bool,
+) -> CommandResult<BackendView> {
+    let change = BackendChange {
+        label,
+        base_url,
+        key: secret(key),
+        forget_key,
+    };
+    Ok(core.engine.update_backend(&backend, change).await?)
 }
 
 #[tauri::command]

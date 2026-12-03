@@ -622,7 +622,7 @@ async fn bad_input_is_refused() {
     let refused = rig.engine.remove_backend(&backend).await.unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "Fake is still used by Fern. Delete those bots first."
+        "Fake is still used by Fern. Move or delete those bots first."
     );
     rig.engine.delete_bot(&rig.bot_of(&session)).await.unwrap();
     rig.engine.remove_backend(&backend).await.unwrap();

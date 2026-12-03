@@ -114,6 +114,17 @@ export async function addBackend(
 	return invoke<BackendView>('add_backend', { kind, label, baseUrl, key, agent });
 }
 
+/** Changes a backend's name and, for a Hermes or OpenAI-compatible one, its address and key. `key` null keeps the stored key. */
+export async function updateBackend(
+	backend: BackendId,
+	label: string,
+	baseUrl: string,
+	key: string | null,
+	forgetKey: boolean
+): Promise<BackendView> {
+	return invoke<BackendView>('update_backend', { backend, label, baseUrl, key, forgetKey });
+}
+
 export async function removeBackend(backend: BackendId): Promise<void> {
 	return invoke<void>('remove_backend', { backend });
 }

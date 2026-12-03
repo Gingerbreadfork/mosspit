@@ -109,6 +109,7 @@ pub fn run() {
             commands::subscribe,
             commands::test_backend,
             commands::add_backend,
+            commands::update_backend,
             commands::remove_backend,
             commands::set_backend_note,
             commands::models,
