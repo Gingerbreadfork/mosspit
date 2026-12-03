@@ -64,6 +64,7 @@
 	}
 
 	let width = $state(1360);
+	let headHeight = $state(0);
 	let inspectorChoice = $state<boolean | undefined>(undefined);
 	let botList = $state<ReturnType<typeof BotList>>();
 	let threadView = $state<ReturnType<typeof Thread>>();
@@ -309,7 +310,28 @@
 		if (carriesFiles(e.dataTransfer?.types)) e.preventDefault();
 	}
 
+	/** True for anything inside the inspector. */
+	function inInspector(target: EventTarget | null): boolean {
+		return target instanceof Element && target.closest('.insp') !== null;
+	}
+
+	// Laid over the chat, the inspector closes on a press in the conversation under it.
+	function onpointerdown(e: PointerEvent) {
+		if (!narrow || !inspectorOpen || dialog) return;
+		const target = e.target instanceof Element ? e.target : null;
+		if (target?.closest('.main') && !target.closest('.head')) inspectorChoice = false;
+	}
+
 	function onkeydown(e: KeyboardEvent) {
+		// Esc closes the inspector laid over the chat, unless a field or menu wants the key.
+		if (e.key === 'Escape' && narrow && inspectorOpen && !dialog && !e.defaultPrevented) {
+			const target = e.target instanceof Element ? e.target : null;
+			if (inInspector(target) || !isTextField(target)) {
+				e.preventDefault();
+				inspectorChoice = false;
+				return;
+			}
+		}
 		if (!e.ctrlKey || e.altKey || e.metaKey) return;
 		const key = e.key.toLowerCase();
 		// Quitting works from anywhere in the window, dialogs included.
@@ -346,7 +368,7 @@
 	}
 </script>
 
-<svelte:window bind:innerWidth={width} {onkeydown} {ondragover} {ondrop} />
+<svelte:window bind:innerWidth={width} {onkeydown} {onpointerdown} {ondragover} {ondrop} />
 
 <div
 	class="cols"
@@ -354,6 +376,7 @@
 	class:with-inspector={inspectorOpen}
 	style:--rail="{Math.min(railWidth, railMax)}px"
 	style:--inspector="{Math.min(inspectorWidth, inspectorMax)}px"
+	style:--head="{headHeight}px"
 >
 	<BotList
 		bind:this={botList}
@@ -385,6 +408,7 @@
 	{#if shown}
 		<Thread
 			bind:this={threadView}
+			bind:headHeight
 			bot={shown}
 			{kind}
 			scheduled={schedule
@@ -534,9 +558,10 @@
 		grid-template-columns: var(--rail) minmax(0, 1fr);
 	}
 
+	/* It starts under the header, so the button that opened it stays in reach. */
 	.cols.narrow > :global(.insp) {
 		position: absolute;
-		top: 0;
+		top: var(--head);
 		right: 0;
 		bottom: 0;
 		width: var(--inspector);

@@ -86,6 +86,8 @@
 		/** Shows another bot's conversation. */
 		onopenbot?: (bot: string) => void;
 		ontoggleinspector: () => void;
+		/** The header's height in px, for whatever is laid out beside it. */
+		headHeight?: number;
 	}
 
 	let {
@@ -108,7 +110,8 @@
 		onedit,
 		onnew,
 		onopenbot,
-		ontoggleinspector
+		ontoggleinspector,
+		headHeight = $bindable(0)
 	}: Props = $props();
 
 	let composer = $state<HTMLTextAreaElement>();
@@ -495,7 +498,7 @@
 <svelte:window {ondragenter} {ondragleave} ondrop={stopDragging} ondragend={stopDragging} />
 
 <main class="main">
-	<header class="head">
+	<header class="head" bind:offsetHeight={headHeight}>
 		<div class="inner">
 			<Critter name={bot.look} mood={moodOf(bot, bot.id in alive.cheers)} size={faces().row} bot={bot.id} />
 			{#if scheduled}
