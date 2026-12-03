@@ -95,7 +95,8 @@ export function arrange(bots: readonly BotView[], groups: readonly GroupView[], 
 			summary: folded ? attention(unseen) : []
 		};
 	};
-	const sections = groups.map((g) => section(g.id, g.name)).filter((s) => !searching || s.total > 0);
+	// A search keeps only the groups with a row to show under them.
+	const sections = groups.map((g) => section(g.id, g.name)).filter((s) => !searching || s.total > s.waiting);
 	// With all its bots waiting, the section for no group would be a heading over nothing.
 	const none = section(NO_GROUP, NO_GROUP_NAME);
 	if (none.total > none.waiting || (options.keepNoGroup && !searching)) sections.push(none);

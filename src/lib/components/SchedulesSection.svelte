@@ -28,8 +28,10 @@
 		return q ? schedules.filter((s) => s.name.toLowerCase().includes(q)) : schedules;
 	});
 	const summary = $derived(schedulesAttention(schedules));
-	// While searching, an open section with no matching row is left out altogether.
-	const hidden = $derived(open && filter.trim() !== '' && visible.length === 0);
+	const searching = $derived(filter.trim() !== '');
+	// A search shows the schedules it finds, folded or not, and leaves the section out when it finds none.
+	const hidden = $derived(searching && visible.length === 0);
+	const showing = $derived(open || searching);
 
 	function toggle() {
 		open = !open;
@@ -45,10 +47,10 @@
 {#if !hidden}
 <section class="schedules" aria-label="Schedules">
 	<div class="head">
-		<button type="button" class="disclosure" aria-expanded={open} onclick={toggle}>
-			<span class="tri" aria-hidden="true">{open ? '▾' : '▸'}</span>
+		<button type="button" class="disclosure" aria-expanded={showing} onclick={toggle}>
+			<span class="tri" aria-hidden="true">{showing ? '▾' : '▸'}</span>
 			<span class="label">Schedules</span>
-			{#if !open}
+			{#if !showing}
 				{#if schedules.length > 0}
 					<span class="count">{schedules.length}</span>
 				{/if}
@@ -57,12 +59,12 @@
 				{/each}
 			{/if}
 		</button>
-		{#if open}
+		{#if showing}
 			<button type="button" class="act new" onclick={startNew} aria-label="New schedule">New</button>
 		{/if}
 	</div>
 
-	{#if open}
+	{#if showing}
 		{#if schedules.length === 0}
 			<p class="line quiet">Nothing scheduled. A schedule sends a bot a message at set times.</p>
 		{:else}

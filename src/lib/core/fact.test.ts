@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { isUnencrypted } from './address';
-import { clockText, clockTime, elapsed, fact, setTwelveHour, shorten } from './fact';
+import { clockText, clockTime, elapsed, fact, requestFact, setTwelveHour, shorten } from './fact';
 import type { BotView } from './index';
 
 type Row = Pick<BotView, 'state' | 'state_since_ms' | 'detail' | 'stopping'>;
@@ -43,6 +43,32 @@ describe('fact', () => {
 		expect(text.length).toBeLessThanOrEqual(40);
 		expect(text.endsWith('…')).toBe(true);
 		expect(text).not.toContain('\n');
+	});
+});
+
+describe('requestFact', () => {
+	it('is the command an approval is about, on one line', () => {
+		const approval = { kind: 'approval' as const, summary: 'wants to run a command in its folder.' };
+		expect(requestFact({ ...approval, command: 'pnpm build' })).toEqual({ text: 'pnpm build', code: true });
+		expect(requestFact({ ...approval, command: '\nset -e\nrm -rf dist\n' })).toEqual({ text: 'set -e …', code: true });
+	});
+
+	it('is the question asked, without the word that leads into it', () => {
+		const question = { kind: 'question' as const, command: null };
+		expect(requestFact({ ...question, summary: 'asks: Friday or Monday?' })).toEqual({ text: 'Friday or Monday?', code: false });
+	});
+
+	it('cuts a long command so the name keeps its room', () => {
+		const command = 'python3 scripts/scale.py soups --from 4 --to 10 --write';
+		const text = requestFact({ kind: 'approval', summary: '', command })?.text ?? '';
+		expect(text.length).toBeLessThanOrEqual(40);
+		expect(text.startsWith('python3 scripts/scale.py')).toBe(true);
+	});
+
+	it('is nothing without a command or a question, so the detail stands', () => {
+		expect(requestFact(undefined)).toBeNull();
+		expect(requestFact({ kind: 'approval', summary: 'wants to run a command.', command: null })).toBeNull();
+		expect(requestFact({ kind: 'question', summary: 'has a question.', command: null })).toBeNull();
 	});
 });
 

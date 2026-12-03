@@ -1,7 +1,18 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
-	import { app, deleteGroup, newGroup, orderGroups, renameGroup, setBotGroup, toError } from '$lib/app.svelte';
-	import { fact } from '$lib/core/fact';
+	import {
+		allRows,
+		app,
+		deleteGroup,
+		newGroup,
+		orderGroups,
+		renameGroup,
+		scheduleOf,
+		sectionOf as hermesRowOf,
+		setBotGroup,
+		toError
+	} from '$lib/app.svelte';
+	import { fact, requestFact } from '$lib/core/fact';
 	import type { BotView, GroupView, ScheduleView } from '$lib/core/index';
 	import { alive, noteProgress } from '$lib/critter/alive.svelte';
 	import Critter from '$lib/critter/Critter.svelte';
@@ -16,7 +27,7 @@
 	import { GROUPS, inGroup, moodOf } from '$lib/types';
 	import { arrange, matches, moved, NO_GROUP, sectionOf, storedFolds, storeFolds, waitingLine } from '$lib/groups';
 	import { filterRows, sectionRows } from '$lib/hermes';
-	import { listing, sections } from '$lib/hermes.svelte';
+	import { listing } from '$lib/hermes.svelte';
 	import { storedSchedulesOpen } from '$lib/schedules';
 	import { faces } from '$lib/ui.svelte';
 
@@ -94,13 +105,35 @@
 	const visible = $derived(bots.filter((b) => matches(b, groups, filter)));
 	const menuBot = $derived(menu ? bots.find((b) => b.id === menu?.id) : undefined);
 
-	// Requests can wait in sections and schedules too, so their heading shows while any request waits.
+	/** What each waiting row is asked, by the row's id. The oldest request stands for the row. */
+	const asked = $derived(new Map([...app.pending].reverse().map((p) => [p.bot, p.request])));
+
+	/** Where a waiting row outside the bot list lives: its schedule, or its Hermes server and title. */
+	function whereLine(row: BotView): string {
+		const schedule = scheduleOf(row.id);
+		if (schedule) return `Schedule · ${schedule.name}`;
+		const label = hermesRowOf(row.id)?.section.label ?? '';
+		return label && label !== row.name ? `${label} · ${row.title}` : row.title;
+	}
+
+	// A schedule's run or a Hermes conversation that waits is listed with the waiting bots.
+	const elsewhere = $derived.by(() => {
+		const own = new Set(bots.map((b) => b.id));
+		const ids = [...new Set(app.pending.map((p) => p.bot))].filter((id) => !own.has(id));
+		const all = allRows();
+		const q = filter.trim().toLowerCase();
+		return ids
+			.map((id) => all.find((row) => row.id === id))
+			.filter((row): row is BotView => row !== undefined)
+			.filter((row) => !q || `${row.name} ${whereLine(row)}`.toLowerCase().includes(q));
+	});
+
 	const states = $derived(
 		GROUPS.map((g) => ({
 			label: g.label,
 			waiting: g.label === GROUPS[0].label,
 			bots: visible.filter((b) => inGroup(g.states, b.state))
-		})).filter((g) => g.bots.length > 0 || (g.waiting && !searching && app.pending.length > 0))
+		})).filter((g) => g.bots.length > 0 || (g.waiting && elsewhere.length > 0))
 	);
 
 	// While a bot is dragged out of a group there is always somewhere to drop it for none.
@@ -112,27 +145,26 @@
 			keepNoGroup: drag?.kind === 'bot' && drag.from !== NO_GROUP
 		})
 	);
-	const showWaiting = $derived(arranged.waiting.length > 0 || (!searching && app.pending.length > 0));
+	const showWaiting = $derived(arranged.waiting.length > 0 || elsewhere.length > 0);
 	const insertAt = $derived(drag?.kind === 'group' ? drag.to : null);
 
 	// One line stands for the whole rail when a search finds nothing anywhere it looks.
 	const nothingMatches = $derived.by(() => {
 		const q = filter.trim().toLowerCase();
 		if (!q || visible.length > 0) return false;
-		if (schedulesOpen && schedules.some((s) => s.name.toLowerCase().includes(q))) return false;
-		return !app.hermes.some(
-			(section) =>
-				sections.open[section.backend] &&
-				section.agents.some(
-					(a) => filterRows(sectionRows(a.conversations, listing(section.backend, a.handle)?.items ?? []), filter).length > 0
-				)
+		if (schedules.some((s) => s.name.toLowerCase().includes(q))) return false;
+		return !app.hermes.some((section) =>
+			section.agents.some(
+				(a) => filterRows(sectionRows(a.conversations, listing(section.backend, a.handle)?.items ?? []), filter).length > 0
+			)
 		);
 	});
 
 	const order = $derived(
-		(grouped ? [...arranged.waiting, ...arranged.sections.flatMap((s) => s.bots)] : states.flatMap((g) => g.bots)).map(
-			(b) => b.id
-		)
+		(grouped
+			? [...arranged.waiting, ...elsewhere, ...arranged.sections.flatMap((s) => s.bots)]
+			: states.flatMap((g) => (g.waiting ? [...g.bots, ...elsewhere] : g.bots))
+		).map((b) => b.id)
 	);
 
 	// One tab stop for the whole list: the selected row, or the first visible one.
@@ -401,10 +433,18 @@
 	onkeydown={ondragkeydown}
 />
 
+{#snippet factOf(row: BotView)}
+	{@const f = fact(row, app.now)}
+	{@const ask = row.state === 'waiting' ? requestFact(asked.get(row.id)) : null}
+	<span class="fact {f.tone}"
+		><span class="word" class:code={ask?.code}>{ask?.text ?? f.text}</span>{#if f.time}<span class="time">{f.time}</span
+			>{/if}</span
+	>
+{/snippet}
+
 {#snippet rowsOf(shown: BotView[], apart: boolean)}
 	<ul>
 		{#each shown as bot (bot.id)}
-			{@const f = fact(bot, app.now)}
 			{@const mood = moodOf(bot, bot.id in alive.cheers)}
 			<li>
 				<button
@@ -443,10 +483,32 @@
 						<Critter name={bot.look} {mood} size={faces().list} bot={bot.id} lively />
 					</span>
 					<span class="name">{bot.name}</span>
-					<span class="fact {f.tone}"
-						><span class="word">{f.text}</span>{#if f.time}<span class="time">{f.time}</span>{/if}</span
-					>
+					{@render factOf(bot)}
 					<span class="task">{(apart ? waitingLine(bot, groups) : bot.role || bot.title) || 'No messages yet'}</span>
+				</button>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
+{#snippet rowsElsewhere()}
+	<ul>
+		{#each elsewhere as row (row.id)}
+			<li>
+				<button
+					bind:this={rows[row.id]}
+					type="button"
+					class="row"
+					class:selected={row.id === selectedId}
+					tabindex={row.id === tabStop ? 0 : -1}
+					aria-current={row.id === selectedId ? 'true' : undefined}
+					onclick={() => onselect(row.id)}
+					onkeydown={(e) => onrowkeydown(e, row.id)}
+				>
+					<span class="face"><Critter name={row.look} mood={moodOf(row, false)} size={faces().list} /></span>
+					<span class="name">{row.name}</span>
+					{@render factOf(row)}
+					<span class="task">{whereLine(row)}</span>
 				</button>
 			</li>
 		{/each}
@@ -469,9 +531,16 @@
 			{:else}
 				<span>{label}</span>
 			{/if}
-			{#if shown.length > 0}<span>{shown.length}</span>{/if}
+			{#if waiting}
+				{#if app.pending.length > 0}<span>{app.pending.length}</span>{/if}
+			{:else if shown.length > 0}
+				<span>{shown.length}</span>
+			{/if}
 		</h2>
 		{@render rowsOf(shown, waiting && grouped)}
+		{#if waiting && elsewhere.length > 0}
+			{@render rowsElsewhere()}
+		{/if}
 	</section>
 {/snippet}
 
@@ -518,6 +587,10 @@
 							{@render rowsOf(section.bots, false)}
 						{:else if own && section.total === 0 && !section.folded}
 							<p class="hint">No bots here yet. Drag one in.</p>
+						{:else if own && !section.folded && section.waiting === section.total}
+							<p class="hint">
+								{section.total === 1 ? 'Its bot is waiting, above.' : section.total === 2 ? 'Both are waiting, above.' : `All ${section.total} are waiting, above.`}
+							</p>
 						{/if}
 					</section>
 				{/each}
@@ -674,8 +747,8 @@
 	/* Two lines per bot: name and status on top, the task underneath, beside a large face. */
 	.row {
 		display: grid;
-		/* The name keeps its full width and the fact takes what is left. */
-		grid-template-columns: var(--face-list) minmax(0, max-content) minmax(0, 1fr);
+		/* The name keeps its width up to a share of the row, and the fact takes what is left. */
+		grid-template-columns: var(--face-list) fit-content(50%) minmax(0, 1fr);
 		grid-template-areas:
 			'face name fact'
 			'face task task';
@@ -744,6 +817,11 @@
 
 	.time {
 		flex: none;
+	}
+
+	.word.code {
+		font-family: var(--font-mono);
+		font-size: var(--code);
 	}
 
 	.task {

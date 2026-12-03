@@ -93,8 +93,8 @@
 		return !searching || rowsOf(agent).length > 0;
 	}
 
-	// While searching, an open section with no matching row is left out altogether.
-	const hidden = $derived(searching && open && !section.agents.some(shows));
+	// While searching, a section with no matching row is left out altogether.
+	const hidden = $derived(searching && !section.agents.some(shows));
 
 	function isSelected(agent: HermesAgentView, row: SectionRow): boolean {
 		if (row.kind === 'own') return row.id === selectedId;

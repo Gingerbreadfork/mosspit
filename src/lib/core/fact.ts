@@ -1,6 +1,6 @@
 // The short fact on the right of a bot's row, built from its state.
 
-import type { BotView, RunState } from './index';
+import type { BotView, RequestView, RunState } from './index';
 
 export type FactTone = 'waiting' | 'stuck' | '';
 
@@ -56,6 +56,27 @@ export function clockTime(ms: number): string {
 export function shorten(text: string, limit = DETAIL_LIMIT): string {
 	const line = text.replace(/\s+/g, ' ').trim();
 	return line.length > limit ? `${line.slice(0, limit - 1).trimEnd()}…` : line;
+}
+
+export interface RequestFact {
+	text: string;
+	/** True when the text is a command, which is set in the code face. */
+	code: boolean;
+}
+
+/**
+ * What a waiting row says about its request: the command itself, or the question asked. Null
+ * when the request has neither, and the bot's own detail stands.
+ */
+export function requestFact(request: Pick<RequestView, 'kind' | 'summary' | 'command'> | undefined): RequestFact | null {
+	if (!request) return null;
+	if (request.kind === 'approval') {
+		const lines = (request.command ?? '').split('\n').filter((line) => line.trim() !== '');
+		if (lines.length === 0) return null;
+		return { text: shorten(lines.length > 1 ? `${lines[0]} …` : lines[0]), code: true };
+	}
+	const question = request.summary.replace(/^asks:\s*/, '').trim();
+	return question && question !== request.summary.trim() ? { text: shorten(question), code: false } : null;
 }
 
 export function fact(

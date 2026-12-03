@@ -31,7 +31,6 @@
 	let button = $state<HTMLButtonElement>();
 	let keepButton = $state<HTMLButtonElement>();
 
-	const listed = $derived(section.total - section.waiting);
 	const stays = $derived(section.total === 1 ? "Its bot stays, in no group." : `Its ${section.total} bots stay, in no group.`);
 
 	async function rename(name: string) {
@@ -106,7 +105,7 @@
 				<span class="attn {a.tone}">{a.text}</span>
 			{/each}
 			<span class="gap"></span>
-			{#if listed > 0}<span class="count">{listed}</span>{/if}
+			{#if section.total > 0}<span class="count">{section.total}</span>{/if}
 		</button>
 		{#if own}
 			<span class="actions">

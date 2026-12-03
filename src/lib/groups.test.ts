@@ -90,6 +90,13 @@ describe('arrange', () => {
 		expect(rail.sections.map((s) => [s.id, s.folded, ids(s.bots)])).toEqual([['g1', false, ['reed']]]);
 	});
 
+	it('drops a group whose found bots are all listed as waiting', () => {
+		const bots = [bot('reed', 'waiting', 'g1'), bot('wren', 'idle', 'g2')];
+		const rail = arrange(bots, GROUPS, { ...OPEN, filter: 'reed' });
+		expect(ids(rail.waiting)).toEqual(['reed']);
+		expect(rail.sections).toEqual([]);
+	});
+
 	it('finds every bot of a group by the group\'s name', () => {
 		const bots = [bot('reed', 'idle', 'g1'), bot('sedge', 'waiting', 'g1'), bot('wren', 'idle', 'g2')];
 		const rail = arrange(bots, GROUPS, { ...OPEN, filter: 'gate' });
