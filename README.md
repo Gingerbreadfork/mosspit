@@ -52,7 +52,7 @@ It also lets you:
 
 ## Status
 
-Version 0.1.3. It runs on Linux only, on x86_64. Android comes next, then Windows and macOS.
+Version 0.1.4. It runs on Linux only, on x86_64. Android comes next, then Windows and macOS.
 
 ## Install
 
@@ -61,20 +61,20 @@ Each [release](https://github.com/Gingerbreadfork/mosspit/releases) carries thre
 Debian, Ubuntu and their relatives:
 
 ```sh
-sudo apt install ./Mosspit_0.1.3_amd64.deb
+sudo apt install ./Mosspit_0.1.4_amd64.deb
 ```
 
 Fedora and its relatives:
 
 ```sh
-sudo dnf install ./Mosspit-0.1.3-1.x86_64.rpm
+sudo dnf install ./Mosspit-0.1.4-1.x86_64.rpm
 ```
 
 Any other distribution, as an AppImage:
 
 ```sh
-chmod +x Mosspit_0.1.3_amd64.AppImage
-./Mosspit_0.1.3_amd64.AppImage
+chmod +x Mosspit_0.1.4_amd64.AppImage
+./Mosspit_0.1.4_amd64.AppImage
 ```
 
 Mosspit needs WebKitGTK 4.1 and GTK 3. The deb and rpm install them for you, and the AppImage carries its own. It keeps API keys in your desktop's key store, so it needs one that speaks the Secret Service API, such as GNOME Keyring. Notifications use your desktop's notification service.

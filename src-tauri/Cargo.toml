@@ -1,6 +1,6 @@
 [package]
 name = "mosspit"
-version = "0.1.3"
+version = "0.1.4"
 description = "Mosspit, a client for AI agents"
 edition = "2024"
 license = "MIT"
