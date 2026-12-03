@@ -42,10 +42,11 @@
 		nameInput?.select();
 	}
 
-	export function focusInstructions() {
+	/** Puts the cursor at the end of the instructions. With `reveal` false the pane stays where it is. */
+	export function focusInstructions(reveal = true) {
 		const el = instructionsInput;
 		if (!el) return;
-		el.focus();
+		el.focus({ preventScroll: !reveal });
 		el.setSelectionRange(el.value.length, el.value.length);
 		el.scrollTop = el.scrollHeight;
 	}

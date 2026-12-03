@@ -66,7 +66,8 @@
 	$effect(() => {
 		if (focused || !draft.ready || !pane) return;
 		focused = true;
-		tick().then(() => (draft.mode === 'new' ? pane?.focusName() : pane?.focusInstructions()));
+		// An opened bot shows its name and look first, with the cursor ready in its instructions.
+		tick().then(() => (draft.mode === 'new' ? pane?.focusName() : pane?.focusInstructions(false)));
 	});
 
 	// A trial runs on what was chosen when it opened, so a new choice starts it over.
@@ -123,9 +124,17 @@
 		}
 	}
 
-	/** Closes, or asks first when there is unsaved work. */
+	/** Closes, or asks first when there is unsaved work. While a question shows, it answers Keep. */
 	function requestClose() {
-		if (saving || confirming || confirmingDelete || deleting) return;
+		if (saving || deleting) return;
+		if (confirmingDelete) {
+			keepBot();
+			return;
+		}
+		if (confirming) {
+			confirming = false;
+			return;
+		}
 		if (!draft.unsaved) {
 			onclose();
 			return;
