@@ -18,7 +18,7 @@ The faces move while you are using Mosspit and settle when you are not. **Settin
 
 ### It asks before it acts
 
-You watch a Hermes agent's tool calls as they happen. When it wants to run a command that needs your say, the bot waits on you and shows the exact command. Allow it once, always allow it, or deny it, with the buttons or with Y, Shift+Y and N.
+You watch a Hermes agent's tool calls as they happen. When it wants to run a command that needs your say, the bot waits on you and shows the exact command. Allow it once, always allow it, or deny it, with the buttons or with Y, Shift+Y and N. When Hermes marks a command as risky, the card says so.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/asks-dark.svg">
@@ -85,7 +85,7 @@ All three packages update themselves. Mosspit looks for a new release on GitHub 
 
 ### Connect a backend
 
-Open **Backends** at the foot of the bot list, or **Connect a backend** in an empty window. Choose the kind, give it a name, and fill in its address and API key. **Test** checks the connection before you save.
+In an empty window, choose what you have: a model server, Hermes Agent or a subscription. Later, open **Backends** at the foot of the bot list and press **Add a backend**. Choose the kind, give it a name, and fill in its address and API key. **Test** checks the connection before you save.
 
 **Hermes Agent.** Hermes's API server is off until you switch it on. On the machine that runs Hermes, set:
 
@@ -118,6 +118,8 @@ A bot on one of these agents runs commands and changes files on this computer, i
 
 An address that starts with `http://` and is not on your own computer is noted as not encrypted under **Backends**, because anyone on that network can read what is sent.
 
+To change a backend, press **Edit** beside it under **Backends**. Any backend can be renamed. A Hermes server or a model server can also take a new address or a new API key, once none of its bots is at work. That is for the same server at a new address: to use a different server, add it as a backend and move the bots to it.
+
 ### Make a bot and say hello
 
 Press **New** or Ctrl+N. Give the bot a name and a role, choose its backend, and choose a model or, on Hermes, which of the server's bots it runs as. On your ChatGPT subscription or Claude Code you also choose its thinking effort, its folder and what it may do there. On a command-line agent you choose its folder and whichever options the agent offers, such as its model, thinking effort and mode. On a server that speaks the OpenAI chat API you may choose its thinking effort, which starts on the server's own default. Not every server or model takes one, and if the server refuses it, the conversation says so and you set it back to the default. Instructions are optional: write your own, start from an example, or press **Draft with an interview**. **Try it** on the right is a scratch conversation that uses what you have written, and nothing in it is saved.
@@ -137,7 +139,7 @@ Beside the model, a small brain and a word say how hard the bot thinks, such as 
 
 Once you have more than a handful of bots, put them in groups, one for each project or part of your day. Press **New group** under the bots and give it a name, or right-click a bot and choose where it goes. You can also drag a bot onto a group, and choose a bot's group in **Edit**.
 
-Each group is a section of the list that you can fold. A folded group still says how many of its bots are working, stuck or done. Bots waiting on you stay at the top of the list whatever their group, so a request is never out of sight. Drag a group's heading to move it, and point at the heading to rename it, delete it or start a new bot in it. Deleting a group keeps its bots. **Find** also searches by a group's name.
+Each group is a section of the list that you can fold. A folded group still says how many of its bots are working, stuck or done. Bots waiting on you stay at the top of the list whatever their group, with a schedule's run or a Hermes conversation that waits beside them, so a request is never out of sight. Each shows the command or the question it is waiting on. Drag a group's heading to move it, and point at the heading to rename it, delete it or start a new bot in it. Deleting a group keeps its bots. **Find** also searches by a group's name.
 
 ### Have bots work together
 
@@ -198,6 +200,7 @@ In **Schedules**, press **New**, choose a bot and write the message it should be
 | Ctrl+N | New bot |
 | Ctrl+Shift+N | New conversation with the bot on screen |
 | Ctrl+K | Find a bot |
+| Ctrl+J | Go to the next request waiting on you |
 | Enter | Send. Shift+Enter starts a new line |
 | Up | Edit your last message, from an empty message box |
 | Ctrl+O | Attach files |
@@ -206,6 +209,8 @@ In **Schedules**, press **New**, choose a bot and write the message it should be
 | Ctrl+Shift+C | Copy the bot's last reply |
 | Ctrl+I | Show or hide the inspector |
 | Ctrl+Q | Quit Mosspit |
+
+**Settings** lists these too, under **Keyboard**.
 
 ## When something goes wrong
 
