@@ -254,6 +254,16 @@
 		dialog = 'settings';
 	}
 
+	/** Shows the next request waiting on the person, after the one on screen, ready to answer. */
+	async function nextWaiting() {
+		const ids = [...new Set(app.pending.map((p) => p.bot))];
+		if (ids.length === 0) return;
+		const to = ids[(ids.indexOf(app.selectedId ?? '') + 1) % ids.length];
+		if (to !== app.selectedId) await select(to);
+		await tick();
+		threadView?.focusRequest();
+	}
+
 	function resizeRail(w: number) {
 		railWidth = w;
 		localStorage.setItem(RAIL.key, String(w));
@@ -344,6 +354,9 @@
 		if (key === 'k') {
 			e.preventDefault();
 			botList?.focusFilter();
+		} else if (key === 'j' && !e.shiftKey) {
+			e.preventDefault();
+			void nextWaiting();
 		} else if (key === 's' && e.shiftKey) {
 			e.preventDefault();
 			stop();

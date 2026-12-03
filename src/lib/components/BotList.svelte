@@ -522,7 +522,7 @@
 				<button
 					type="button"
 					class="inbox"
-					title="Show every request waiting on you"
+					title="Show every request waiting on you. Ctrl+J goes to the next one."
 					aria-label={app.pending.length === 1
 						? 'Show the request waiting on you'
 						: `Show all ${app.pending.length} requests waiting on you`}

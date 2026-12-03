@@ -23,6 +23,7 @@
 		updates,
 		updateWhenIdle
 	} from '$lib/updates.svelte';
+	import { SHORTCUTS } from '$lib/shortcuts';
 	import Dialog from './Dialog.svelte';
 
 	interface Props {
@@ -328,6 +329,16 @@
 		{/if}
 	</section>
 
+	<section aria-labelledby="{id}-keys">
+		<h3 id="{id}-keys">Keyboard</h3>
+		<dl class="keys">
+			{#each SHORTCUTS as shortcut (shortcut.keys)}
+				<dt>{shortcut.keys}</dt>
+				<dd>{shortcut.does}</dd>
+			{/each}
+		</dl>
+	</section>
+
 	<section aria-labelledby="{id}-problems">
 		<h3 id="{id}-problems">Problems</h3>
 		<p class="note">
@@ -390,6 +401,18 @@
 	h3 {
 		font-size: var(--text);
 		font-weight: 600;
+	}
+
+	.keys {
+		display: grid;
+		grid-template-columns: max-content minmax(0, 1fr);
+		gap: 4px 16px;
+		font-size: var(--text-s);
+	}
+
+	.keys dt {
+		color: var(--quiet);
+		white-space: nowrap;
 	}
 
 	section .actions:empty {
