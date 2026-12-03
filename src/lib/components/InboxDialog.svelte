@@ -67,7 +67,7 @@
 	onMount(() => {
 		arm();
 		// After the dialog has opened, so its own focus doesn't land on a button that Enter would press.
-		tick().then(() => list?.focus());
+		tick().then(() => list?.focus({ preventScroll: true }));
 	});
 
 	$effect(() => {
@@ -149,9 +149,9 @@
 			</ul>
 		{/if}
 	</div>
-	<div class="actions">
+	{#snippet footer()}
 		<button type="button" class="btn" onclick={onclose}>Close <kbd>Esc</kbd></button>
-	</div>
+	{/snippet}
 </Dialog>
 
 <style>

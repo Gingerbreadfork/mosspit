@@ -22,9 +22,11 @@
 		/** Called when the dialog closes, including by Esc. */
 		onclose: () => void;
 		children: Snippet;
+		/** Kept in view under the content, which scrolls above it. */
+		footer?: Snippet;
 	}
 
-	let { title, wide = false, large = false, onrequestclose, onclose, children }: Props = $props();
+	let { title, wide = false, large = false, onrequestclose, onclose, children, footer }: Props = $props();
 
 	const id = $props.id();
 	let dialog = $state<HTMLDialogElement>();
@@ -97,7 +99,14 @@
 	{onclick}
 >
 	<h2 id="{id}-title">{title}</h2>
-	{@render children()}
+	{#if large}
+		{@render children()}
+	{:else}
+		<div class="body">{@render children()}</div>
+	{/if}
+	{#if footer}
+		<div class="foot">{@render footer()}</div>
+	{/if}
 </dialog>
 
 <style>
@@ -105,8 +114,8 @@
 		margin: auto;
 		width: min(480px, calc(100vw - 32px));
 		max-height: calc(100vh - 32px);
-		overflow-y: auto;
-		padding: 16px 18px;
+		padding: 0;
+		overflow: hidden;
 		border: 1px solid var(--rule);
 		border-radius: var(--radius-l);
 		background: var(--panel);
@@ -117,17 +126,36 @@
 		width: min(600px, calc(100vw - 32px));
 	}
 
+	/* The title stays put and the content scrolls under it. */
+	.panel[open] {
+		display: flex;
+		flex-direction: column;
+	}
+
 	.panel.large {
 		width: min(1000px, calc(100vw - 48px));
 		height: min(700px, calc(100vh - 48px));
 		max-height: none;
-		padding: 0;
-		overflow: hidden;
 	}
 
-	.panel.large[open] {
+	.body {
+		min-height: 0;
+		overflow-y: auto;
+		padding: 0 18px 16px;
+	}
+
+	/* The scrolling area is not a control, so it shows no ring when an engine gives it the focus. */
+	.body:focus-visible {
+		outline: none;
+	}
+
+	.foot {
 		display: flex;
-		flex-direction: column;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 6px;
+		padding: 10px 18px;
+		border-top: 1px solid var(--rule);
 	}
 
 	.panel.large > h2 {
@@ -143,7 +171,7 @@
 	h2 {
 		font-size: var(--text-l);
 		font-weight: 600;
-		margin-bottom: 12px;
+		padding: 16px 18px 12px;
 	}
 
 	/* Shared form parts for the dialogs' own markup. */

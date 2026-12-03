@@ -351,13 +351,12 @@
 		{/if}
 	</section>
 
-	{#if updates.version}
-		<p class="version">Mosspit {updates.version}</p>
-	{/if}
-
-	<div class="actions">
+	{#snippet footer()}
+		{#if updates.version}
+			<p class="version">Mosspit {updates.version}</p>
+		{/if}
 		<button type="button" class="btn" onclick={close}>Close <kbd>Esc</kbd></button>
-	</div>
+	{/snippet}
 </Dialog>
 
 <style>
@@ -369,8 +368,7 @@
 	.version {
 		color: var(--quiet);
 		font-size: var(--text-s);
-		padding-top: 12px;
-		border-top: 1px solid var(--rule);
+		margin-right: auto;
 	}
 
 	section {
