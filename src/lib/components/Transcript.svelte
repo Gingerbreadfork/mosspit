@@ -68,6 +68,11 @@
 
 	let scroller = $state<HTMLElement>();
 	let pinned = true;
+	/** How far above the newest item the reader is before the way back is offered. */
+	const AWAY = 160;
+	let away = $state(false);
+	/** True when something arrived while the reader was away from the newest item. */
+	let unseen = $state(false);
 	/** The message whose Copy label shows how the last copy went. */
 	let copied = $state<{ id: string; ok: boolean } | null>(null);
 	let copyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -168,9 +173,23 @@
 	// Follow the newest item unless the reader has scrolled up.
 	function onscroll() {
 		if (!scroller) return;
-		pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24;
+		const below = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+		pinned = below < 24;
+		away = below > AWAY;
+		if (!away) unseen = false;
 		if (pinned) followedTo = scroller.scrollTop;
 		if (nearTop()) showEarlier();
+	}
+
+	/** Goes to the newest item and follows it again. */
+	function toLatest() {
+		const el = scroller;
+		if (!el) return;
+		el.scrollTop = el.scrollHeight;
+		followedTo = el.scrollTop;
+		pinned = true;
+		away = false;
+		unseen = false;
 	}
 
 	// Goes to the newest item, unless the reader has moved up since the last time. Their
@@ -211,6 +230,8 @@
 		void session;
 		pinned = true;
 		followedTo = 0;
+		away = false;
+		unseen = false;
 	});
 
 	$effect(() => {
@@ -220,6 +241,7 @@
 		void session;
 		// Streamed text grows the last message without adding an item.
 		if (last?.kind === 'message') void (last.text.length + last.reasoning.length);
+		if (untrack(() => away)) unseen = true;
 		follow();
 	});
 
@@ -334,72 +356,103 @@
 	{/if}
 {/snippet}
 
-<div class="conversation" bind:this={scroller} {onscroll}>
-	<div class="thread">
-		{#if earlier.length > 0}
-			<div class="list">
-				{#each earlier as page (page.from)}
-					<div class="page" {@attach remember}>
-						{#each page.rows as item (item.id)}
-							{@render row(item, false)}
-						{/each}
-					</div>
-				{/each}
-			</div>
-		{/if}
-		<div class="log" role="log" aria-label={label}>
-			{#if recent.length > 0}
+<div class="frame">
+	<div class="conversation" bind:this={scroller} {onscroll}>
+		<div class="thread">
+			{#if earlier.length > 0}
 				<div class="list">
-					{#each recent as item (item.id)}
-						{@render row(item, true)}
+					{#each earlier as page (page.from)}
+						<div class="page" {@attach remember}>
+							{#each page.rows as item (item.id)}
+								{@render row(item, false)}
+							{/each}
+						</div>
 					{/each}
 				</div>
-			{:else if items.length === 0}
-				{@render empty?.()}
 			{/if}
-			{#each waiting as message (message.id)}
-				<article class="you pending">
-					<div class="who">
-						{#if message.from}
-							{@render passedBy(message.from, message.at_ms)}
-						{:else}
-							<span><b>You</b> {clockTime(message.at_ms)}</span>
-						{/if}
+			<div class="log" role="log" aria-label={label}>
+				{#if recent.length > 0}
+					<div class="list">
+						{#each recent as item (item.id)}
+							{@render row(item, true)}
+						{/each}
 					</div>
-					{#if message.text.trim() && message.from}
-						<div class="said"><Markdown text={message.text} /></div>
-					{:else if message.text.trim()}
-						<p class="text"><TaggedText text={message.text.trimStart()} /></p>
-					{/if}
-					{#if message.attachments.length > 0}
-						<div class="attached">
-							<AttachmentList attachments={message.attachments} {onopen} />
-						</div>
-					{/if}
-					<p class="status">
-						{#if message.state === 'held'}
-							Sent when {name} finishes.
-							{#if onremove}
-								<button type="button" class="remove" onclick={() => onremove(message.id)}>
-									Remove<span class="visually-hidden">{`: ${shorten(waitingLabel(message), 60)}`}</span>
-								</button>
+				{:else if items.length === 0}
+					{@render empty?.()}
+				{/if}
+				{#each waiting as message (message.id)}
+					<article class="you pending">
+						<div class="who">
+							{#if message.from}
+								{@render passedBy(message.from, message.at_ms)}
+							{:else}
+								<span><b>You</b> {clockTime(message.at_ms)}</span>
 							{/if}
-						{:else if requestId}
-							{name} reads this after you answer its request.
-						{:else}
-							{name} reads this after its current step.
+						</div>
+						{#if message.text.trim() && message.from}
+							<div class="said"><Markdown text={message.text} /></div>
+						{:else if message.text.trim()}
+							<p class="text"><TaggedText text={message.text.trimStart()} /></p>
 						{/if}
-					</p>
-				</article>
-			{/each}
-			{#if items.length > 0}
-				{@render after?.()}
-			{/if}
+						{#if message.attachments.length > 0}
+							<div class="attached">
+								<AttachmentList attachments={message.attachments} {onopen} />
+							</div>
+						{/if}
+						<p class="status">
+							{#if message.state === 'held'}
+								Sent when {name} finishes.
+								{#if onremove}
+									<button type="button" class="remove" onclick={() => onremove(message.id)}>
+										Remove<span class="visually-hidden">{`: ${shorten(waitingLabel(message), 60)}`}</span>
+									</button>
+								{/if}
+							{:else if requestId}
+								{name} reads this after you answer its request.
+							{:else}
+								{name} reads this after its current step.
+							{/if}
+						</p>
+					</article>
+				{/each}
+				{#if items.length > 0}
+					{@render after?.()}
+				{/if}
+			</div>
 		</div>
 	</div>
+	{#if away}
+		<button type="button" class="latest" onclick={toLatest}>{unseen ? 'New below' : 'Latest'} <span aria-hidden="true">↓</span></button>
+	{/if}
 </div>
 
 <style>
+	.frame {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+
+	/* The way back to the newest item, over the foot of the conversation. */
+	.latest {
+		position: absolute;
+		bottom: 10px;
+		left: 50%;
+		translate: -50% 0;
+		min-height: var(--target);
+		padding: 0 12px;
+		border: 1px solid var(--control);
+		border-radius: var(--radius-m);
+		background: var(--panel);
+		font-size: var(--text-s);
+	}
+
+	.latest:hover {
+		background: var(--hover);
+	}
+
 	.log {
 		display: flex;
 		flex-direction: column;
