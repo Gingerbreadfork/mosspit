@@ -28,6 +28,7 @@
 	} from '$lib/app.svelte';
 	import BackendsDialog from '$lib/components/BackendsDialog.svelte';
 	import BotEditor from '$lib/components/BotEditor.svelte';
+	import Critter from '$lib/critter/Critter.svelte';
 	import BotList from '$lib/components/BotList.svelte';
 	import InboxDialog from '$lib/components/InboxDialog.svelte';
 	import Inspector from '$lib/components/Inspector.svelte';
@@ -77,6 +78,14 @@
 	let newIn = $state<string | null>(null);
 	/** The model the Prices dialog opens with. */
 	let priceModel = $state('');
+	/** The ways to connect a first backend, as the empty window offers them. */
+	const WAYS = [
+		{ kind: 'open_ai', name: 'A model server', what: 'Ollama, LM Studio or any OpenAI-compatible address' },
+		{ kind: 'hermes', name: 'Hermes Agent', what: 'On this computer or another one you can reach' },
+		{ kind: 'codex', name: 'A subscription you already have', what: 'ChatGPT, Claude Code and other command-line agents' }
+	] as const;
+	/** The kind of backend the Backends dialog opens its form on, when one was chosen first. */
+	let backendKind = $state<(typeof WAYS)[number]['kind'] | undefined>(undefined);
 
 	const selected = $derived(selectedBot());
 	const section = $derived(selected ? sectionOf(selected.id) : undefined);
@@ -287,7 +296,14 @@
 	 */
 	function openNew(group?: string) {
 		newIn = group ?? (kind === 'bot' ? (selected?.group ?? null) : null);
-		dialog = app.backends.length > 0 ? 'new' : 'backends';
+		if (app.backends.length > 0) dialog = 'new';
+		else openBackends();
+	}
+
+	/** Opens the Backends dialog, on the form for one kind when given. */
+	function openBackends(kind?: typeof backendKind) {
+		backendKind = kind;
+		dialog = 'backends';
 	}
 
 	function openPrices(model = '') {
@@ -410,7 +426,7 @@
 			<RailFoot
 				spend={app.spend}
 				onprices={() => openPrices()}
-				onbackends={() => (dialog = 'backends')}
+				onbackends={() => openBackends()}
 				onsettings={() => (dialog = 'settings')}
 				update={updateLine(updates.state, busyCount(atRisk()))}
 				onupdate={update}
@@ -467,8 +483,25 @@
 			{:else if app.lastError}
 				<p>{app.lastError}</p>
 			{:else if app.backends.length === 0}
-				<p>Connect a backend to add your first bot.</p>
-				<button type="button" class="action" onclick={() => (dialog = 'backends')}>Connect a backend</button>
+				<div class="welcome">
+					<Critter name="Moss" mood="happy" size={64} />
+					<h1>Welcome to Mosspit</h1>
+					<p>
+						Mosspit keeps your AI bots in one window. Each has its own name, role and conversations, and the list shows
+						which of them needs you.
+					</p>
+					<p class="quiet">A bot runs on a backend, the model or agent that does its thinking. Connect one to start.</p>
+					<ul>
+						{#each WAYS as way (way.kind)}
+							<li>
+								<button type="button" class="way" onclick={() => openBackends(way.kind)}>
+									<b>{way.name}</b>
+									<span>{way.what}</span>
+								</button>
+							</li>
+						{/each}
+					</ul>
+				</div>
 			{:else}
 				<p>No bots yet.</p>
 				<button type="button" class="action" onclick={() => openNew()}>New bot <kbd>Ctrl+N</kbd></button>
@@ -535,7 +568,7 @@
 </div>
 
 {#if dialog === 'backends'}
-	<BackendsDialog onclose={() => (dialog = null)} />
+	<BackendsDialog kind={backendKind} onclose={() => (dialog = null)} />
 {:else if dialog === 'new'}
 	<BotEditor group={newIn} onclose={() => (dialog = null)} />
 {:else if dialog === 'edit' && selected && kind === 'bot'}
@@ -592,6 +625,53 @@
 
 	.quiet {
 		color: var(--faint);
+	}
+
+	.welcome {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 10px;
+		max-width: 440px;
+	}
+
+	.welcome h1 {
+		font-size: var(--text-l);
+		font-weight: 600;
+	}
+
+	.welcome ul {
+		list-style: none;
+		padding: 0;
+		width: 100%;
+		margin-top: 6px;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.way {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		width: 100%;
+		padding: 8px 12px;
+		border: 1px solid var(--control);
+		border-radius: var(--radius-m);
+		text-align: left;
+	}
+
+	.way:hover {
+		background: var(--hover);
+	}
+
+	.way b {
+		font-weight: 600;
+	}
+
+	.way span {
+		color: var(--quiet);
+		font-size: var(--text-s);
 	}
 
 	.action {
