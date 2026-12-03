@@ -265,7 +265,7 @@
 		{#if asking && schedule}
 			<div class="ask" role="group" aria-label="Delete schedule">
 				<span>{deleteQuestion(schedule.name, schedule.runs)}</span>
-				<button type="button" class="btn" disabled={saving} onclick={remove}>Delete</button>
+				<button type="button" class="btn danger" disabled={saving} onclick={remove}>Delete</button>
 				<button type="button" class="btn" bind:this={keepButton} onclick={() => (asking = false)}>Keep</button>
 			</div>
 		{/if}

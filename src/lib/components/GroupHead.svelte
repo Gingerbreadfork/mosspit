@@ -119,7 +119,7 @@
 {#if asking}
 	<p class="ask" role="group" aria-label="Delete the group {section.name}">
 		<span>Delete {section.name}? {stays}</span>
-		<button type="button" class="act" onclick={remove}>Delete</button>
+		<button type="button" class="act danger" onclick={remove}>Delete</button>
 		<button bind:this={keepButton} type="button" class="act" onclick={keep}>Keep</button>
 	</p>
 {/if}
@@ -249,6 +249,11 @@
 	.act:hover {
 		background: var(--hover);
 		color: var(--ink);
+	}
+
+	.act.danger,
+	.act.danger:hover {
+		color: var(--stuck);
 	}
 
 	.ask,

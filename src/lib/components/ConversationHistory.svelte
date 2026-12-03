@@ -265,6 +265,17 @@
 		color: var(--ink);
 	}
 
+	.delete.asking {
+		color: var(--stuck);
+	}
+
+	/* With a pointer, a row shows its Delete only while the pointer or the focus is on it. */
+	@media (hover: hover) {
+		li:not(:hover) .delete:not(:focus-visible, .asking) {
+			opacity: 0;
+		}
+	}
+
 	.delete:hover:not(:disabled) {
 		background: var(--hover);
 	}

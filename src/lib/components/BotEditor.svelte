@@ -277,11 +277,11 @@
 					<button bind:this={keepBotButton} type="button" class="btn" disabled={deleting} onclick={keepBot}>
 						Keep
 					</button>
-					<button type="button" class="btn" disabled={deleting} onclick={deleteBot}>Delete</button>
+					<button type="button" class="btn danger" disabled={deleting} onclick={deleteBot}>Delete</button>
 				{:else if confirming}
 					<p>Discard your changes?</p>
 					<button bind:this={keepButton} type="button" class="btn" onclick={() => (confirming = false)}>Keep editing</button>
-					<button type="button" class="btn" onclick={onclose}>Discard</button>
+					<button type="button" class="btn danger" onclick={onclose}>Discard</button>
 				{:else}
 					<button type="button" class="btn" onclick={requestClose}>Cancel <kbd>Esc</kbd></button>
 					<button type="button" class="btn primary" disabled={!draft.canSave || saving} onclick={save}>

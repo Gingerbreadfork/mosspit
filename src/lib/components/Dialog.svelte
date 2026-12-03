@@ -236,6 +236,11 @@
 		background: var(--hover);
 	}
 
+	/* The press that deletes or discards, after the question was asked. */
+	.panel :global(.btn.danger) {
+		color: var(--stuck);
+	}
+
 	.panel :global(.btn.primary) {
 		background: var(--moss);
 		border-color: var(--moss);

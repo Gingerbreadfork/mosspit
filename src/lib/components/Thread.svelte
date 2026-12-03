@@ -584,7 +584,9 @@
 							</button>
 						{/if}
 						{#if lastTurn.try_again}
-							<button type="button" class="act" bind:this={tryAgainButton} onclick={tryAgain}>Try again</button>
+							<button type="button" class="act" class:lead={bot.state === 'error'} bind:this={tryAgainButton} onclick={tryAgain}
+								>Try again</button
+							>
 						{/if}
 						{#if lastTurn.edit}
 							<button type="button" class="act" onclick={startEditing}>Edit message</button>
@@ -907,6 +909,20 @@
 	.act:hover {
 		background: var(--hover);
 		color: var(--ink);
+	}
+
+	/* After an error, trying again is the way on, so it is drawn as a button. */
+	.act.lead {
+		min-height: var(--target);
+		padding: 0 10px;
+		border: 1px solid var(--control);
+		border-radius: var(--radius-m);
+		color: var(--ink);
+	}
+
+	.last-turn:has(.lead) {
+		gap: 6px;
+		margin-left: 0;
 	}
 
 	.warning {
