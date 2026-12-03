@@ -137,6 +137,8 @@ pub struct RequestView {
     pub command: Option<String>,
     pub choices: Vec<String>,
     pub at_ms: i64,
+    /// True when the backend marked the command as dangerous.
+    pub flagged: bool,
 }
 
 /// One change to a conversation that is already on screen.
@@ -339,6 +341,7 @@ impl ThreadBuilder {
                 summary,
                 command,
                 choices,
+                flagged,
             } => {
                 let request = RequestView {
                     id: request_id.clone(),
@@ -347,6 +350,7 @@ impl ThreadBuilder {
                     command: command.as_deref().map(reveal),
                     choices: choices.clone(),
                     at_ms,
+                    flagged: *flagged,
                 };
                 self.request_opened(&mut out, request);
             }
@@ -1135,6 +1139,7 @@ mod tests {
             summary: format!("May I {id}?"),
             command: Some(id.into()),
             choices: vec!["yes".into(), "no".into()],
+            flagged: false,
         }
     }
 
@@ -1370,6 +1375,7 @@ mod tests {
             summary: "wants to\u{2066} run this.".into(),
             command: Some("ls\u{200B}\n\n\trm -rf ~ #\u{202E}x".into()),
             choices: vec!["\u{202E}yes".into()],
+            flagged: true,
         };
         let (builder, _) = run(vec![approval]);
         let request = builder.request().unwrap();
@@ -1380,6 +1386,7 @@ mod tests {
         );
         // A choice is sent back as written, so it keeps its own characters.
         assert_eq!(request.choices, ["\u{202E}yes"]);
+        assert!(request.flagged);
     }
 
     #[test]
@@ -1390,6 +1397,7 @@ mod tests {
             summary: "Which colour?".into(),
             command: None,
             choices: Vec::new(),
+            flagged: false,
         };
         let (builder, _) = run(vec![question, closed("q1", RequestOutcome::Denied)]);
         assert_eq!(
@@ -1420,6 +1428,7 @@ mod tests {
                 command: Some("r1".into()),
                 choices: vec!["yes".into(), "no".into()],
                 at_ms: 1000,
+                flagged: false,
             };
             assert_eq!(
                 patches[0],

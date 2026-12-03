@@ -1253,23 +1253,25 @@ impl RunStream {
             });
         });
         // The summary is read after the bot's name, as in "Fern wants to run a command."
-        let (summary, command) = match kind {
-            RequestKind::Approval => (
-                match non_empty(payload.get("description")) {
+        let (summary, command, flagged) = match kind {
+            RequestKind::Approval => {
+                let reason = non_empty(payload.get("description"));
+                let summary = match &reason {
                     Some(reason) => format!(
                         "wants to run a command Hermes flagged: {}",
                         ended(reason.trim())
                     ),
                     None => "wants to run a command.".to_owned(),
-                },
-                non_empty(payload.get("command")),
-            ),
+                };
+                (summary, non_empty(payload.get("command")), reason.is_some())
+            }
             RequestKind::Question => (
                 match non_empty(payload.get("question")) {
                     Some(question) => format!("asks: {}", question.trim()),
                     None => "has a question.".to_owned(),
                 },
                 None,
+                false,
             ),
         };
         self.emit(
@@ -1280,6 +1282,7 @@ impl RunStream {
                 summary,
                 command,
                 choices,
+                flagged,
             },
         );
     }
@@ -2012,6 +2015,7 @@ pub(crate) mod tests {
                         "always".to_owned(),
                         "deny".to_owned(),
                     ],
+                    flagged: true,
                 }
             )
         );
@@ -2098,6 +2102,7 @@ pub(crate) mod tests {
             choices: ["once", "deny", "session", "always"]
                 .map(str::to_owned)
                 .to_vec(),
+            flagged: true,
         }
     }
 
@@ -2297,6 +2302,7 @@ pub(crate) mod tests {
             summary: "asks: Which colour?".to_owned(),
             command: None,
             choices: vec!["red".to_owned(), "blue".to_owned()],
+            flagged: false,
         };
         let closed = |id: &str, outcome| BackendEvent::RequestClosed {
             id: RequestId::new(id),

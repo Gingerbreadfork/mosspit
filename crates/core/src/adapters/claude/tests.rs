@@ -372,6 +372,7 @@ async fn the_first_recording_replays_turn_by_turn() {
                 summary: "wants to run a command in its folder. Create the moss directory in the current folder.".into(),
                 command: Some("mkdir moss".into()),
                 choices: vec!["once".into(), "session".into(), "deny".into()],
+                flagged: false,
             },
         ]
     );
@@ -435,6 +436,7 @@ async fn the_first_recording_replays_turn_by_turn() {
                 summary: "wants to change note.txt in its folder.".into(),
                 command: Some(path),
                 choices: vec!["once".into(), "deny".into()],
+                flagged: false,
             },
         ]
     );
@@ -890,6 +892,7 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
                 summary: "asks: Which language?".into(),
                 command: None,
                 choices: vec!["Rust".into(), "Go".into()],
+                flagged: false,
             },
             BackendEvent::RequestOpened {
                 id: RequestId::new("claude-q1-1"),
@@ -897,6 +900,7 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
                 summary: "asks: Why now?".into(),
                 command: None,
                 choices: vec!["Soon".into(), "Later".into()],
+                flagged: false,
             },
         ]
     );

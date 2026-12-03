@@ -54,6 +54,9 @@ pub enum BackendEvent {
         command: Option<String>,
         /// The answers the backend accepts, in its own words.
         choices: Vec<String>,
+        /// True when the backend marked the command as dangerous.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        flagged: bool,
     },
     /// A request was answered, withdrawn or timed out.
     RequestClosed {

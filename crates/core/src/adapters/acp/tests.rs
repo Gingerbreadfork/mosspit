@@ -357,11 +357,13 @@ async fn second_through_first_turn(rig: &mut Rig, replay: &mut Replay) -> Peer {
         summary,
         command,
         choices,
+        flagged,
     }) = events.last().cloned()
     else {
         unreachable!()
     };
     assert_eq!(kind, RequestKind::Approval);
+    assert!(!flagged);
     assert_eq!(summary, "wants to run a command in its folder.");
     assert_eq!(command.as_deref(), Some("ls -la"));
     assert_eq!(choices, ["once", "always", "deny"]);

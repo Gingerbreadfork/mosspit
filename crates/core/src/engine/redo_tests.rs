@@ -595,6 +595,7 @@ async fn requests_and_usage_of_a_turn_taken_back_are_kept() {
                 summary: "Push to origin".into(),
                 command: Some("git push".into()),
                 choices: vec!["once".into(), "deny".into()],
+                flagged: false,
             },
         ))
         .unwrap();

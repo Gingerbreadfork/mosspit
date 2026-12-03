@@ -13,4 +13,8 @@ summary: string,
 /**
  * The command an approval is about, with hidden characters written out.
  */
-command: string | null, choices: Array<string>, at_ms: number, };
+command: string | null, choices: Array<string>, at_ms: number, 
+/**
+ * True when the backend marked the command as dangerous.
+ */
+flagged: boolean, };

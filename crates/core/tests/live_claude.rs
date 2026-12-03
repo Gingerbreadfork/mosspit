@@ -98,6 +98,7 @@ async fn run(
                 summary,
                 command,
                 choices,
+                ..
             } => {
                 assert_eq!(kind, RequestKind::Approval);
                 seen.requests.push((summary, command, choices.clone()));

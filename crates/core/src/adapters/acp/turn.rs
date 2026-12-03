@@ -432,6 +432,7 @@ impl Mapper {
             summary,
             command,
             choices,
+            flagged: false,
         });
     }
 

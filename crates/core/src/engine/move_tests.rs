@@ -412,6 +412,7 @@ async fn a_bot_at_work_can_not_move_and_nothing_changes() {
                 summary: "Delete the cache".into(),
                 command: Some("rm -r cache".into()),
                 choices: vec!["once".into(), "deny".into()],
+                flagged: false,
             },
         ))
         .unwrap();

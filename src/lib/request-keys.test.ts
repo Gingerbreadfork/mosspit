@@ -18,7 +18,8 @@ const approval = (choices: string[]): RequestView => ({
 	summary: 'wants to run a command.',
 	command: 'ls',
 	choices,
-	at_ms: 0
+	at_ms: 0,
+	flagged: false
 });
 const question: RequestView = { ...approval(['Friday', 'Monday']), kind: 'question', command: null };
 

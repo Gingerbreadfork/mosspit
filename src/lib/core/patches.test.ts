@@ -19,7 +19,8 @@ const request: RequestView = {
 	summary: 'wants to run a command',
 	command: 'ls',
 	choices: ['once', 'deny'],
-	at_ms: 4
+	at_ms: 4,
+	flagged: false
 };
 
 function thread(items: ThreadItem[] = [you, bot]): ThreadState {

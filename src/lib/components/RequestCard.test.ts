@@ -10,7 +10,8 @@ const approval = (command: string, choices = ['once', 'deny']): RequestView => (
 	summary: 'wants to run a command.',
 	command,
 	choices,
-	at_ms: 0
+	at_ms: 0,
+	flagged: false
 });
 
 function html(command: string, choices?: string[]): string {

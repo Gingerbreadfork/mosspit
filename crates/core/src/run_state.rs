@@ -374,6 +374,7 @@ mod tests {
             summary: "Run ls?".into(),
             command: Some("ls".into()),
             choices: vec!["yes".into(), "no".into()],
+            flagged: false,
         })
     }
 

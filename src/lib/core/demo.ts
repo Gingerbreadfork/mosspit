@@ -590,7 +590,8 @@ const sessions: Record<string, Session> = {
 			summary: 'wants to push fix/reconnect to origin and open a pull request.',
 			command: 'git push -u origin fix/reconnect',
 			choices: ['once', 'session', 'always', 'deny'],
-			at_ms: ago(2)
+			at_ms: ago(2),
+			flagged: false
 		},
 		seq: 0,
 		draft: '',
@@ -608,7 +609,8 @@ const sessions: Record<string, Session> = {
 			summary: 'asks: should the notes go out on Friday or wait for Monday?',
 			command: null,
 			choices: ['Friday', 'Monday'],
-			at_ms: ago(6)
+			at_ms: ago(6),
+			flagged: false
 		},
 		seq: 0,
 		draft: '',
@@ -625,7 +627,8 @@ const sessions: Record<string, Session> = {
 			summary: 'wants to run a command Hermes flagged: delete in root path.',
 			command: 'rm -rf /tmp/build-cache/2026-11-*',
 			choices: ['once', 'deny'],
-			at_ms: ago(4)
+			at_ms: ago(4),
+			flagged: true
 		},
 		seq: 0,
 		draft: '',
@@ -744,7 +747,8 @@ const sessions: Record<string, Session> = {
 			summary: 'wants to run a command in /work/garden-site.',
 			command: "/bin/bash -lc 'pnpm build'",
 			choices: ['once', 'session', 'deny'],
-			at_ms: ago(3)
+			at_ms: ago(3),
+			flagged: false
 		},
 		seq: 0,
 		draft: '',
@@ -807,7 +811,8 @@ const sessions: Record<string, Session> = {
 			summary: 'wants to run a command in its folder. Write scaled copies of the soup recipes.',
 			command: 'python3 scripts/scale.py soups --from 4 --to 10',
 			choices: ['once', 'session', 'deny'],
-			at_ms: ago(2)
+			at_ms: ago(2),
+			flagged: false
 		}
 	},
 	'bramble-c0': {
@@ -885,7 +890,8 @@ const sessions: Record<string, Session> = {
 			summary: 'wants to run a command in its folder.',
 			command: 'pnpm vitest run',
 			choices: ['once', 'always', 'deny'],
-			at_ms: ago(1)
+			at_ms: ago(1),
+			flagged: false
 		}
 	},
 	'reed-c1': {
@@ -1181,7 +1187,8 @@ function listingFails(key: string): boolean {
 				summary: 'wants to run a command Hermes flagged: delete unused images.',
 				command: 'docker image prune -a',
 				choices: ['once', 'session', 'always', 'deny'],
-				at_ms: ago(3)
+				at_ms: ago(3),
+				flagged: true
 			}
 		},
 		{ remote_id: 'api_1795850001_aa', continued_from: '' }
@@ -1678,7 +1685,7 @@ const demoSchedules: DemoSchedule[] = (() => {
 	const waitingRun = pastRun(sweep, t - 4 * MINUTE, 'waiting', { ended: false }, 'waiting');
 	const ws = sessions[waitingRun.session!];
 	ws.items = [you(`${waitingRun.session}-1`, 4, sweep.message), said(`${waitingRun.session}-2`, 3, 'Two messages look urgent. I drafted replies to both.')];
-	ws.request = { id: fresh('r'), kind: 'approval', summary: 'wants to send the two drafted replies.', command: 'mail send --drafts urgent', choices: ['once', 'deny'], at_ms: ago(2) };
+	ws.request = { id: fresh('r'), kind: 'approval', summary: 'wants to send the two drafted replies.', command: 'mail send --drafts urgent', choices: ['once', 'deny'], at_ms: ago(2), flagged: false };
 	runRows[runRows.length - 1].detail = 'send the two drafted replies';
 	runRows[runRows.length - 1].state_since_ms = ago(2);
 	sweep.runs.unshift(waitingRun);
@@ -2644,7 +2651,8 @@ function startTrialTurn(trial: string, message: string) {
 			summary: 'wants to list the files in the project before answering.',
 			command: 'ls -la ~/projects/gateway',
 			choices: ['once', 'session', 'always', 'deny'],
-			at_ms: now()
+			at_ms: now(),
+			flagged: false
 		};
 		s.resume = rest;
 		schedule(trial, [
@@ -2730,7 +2738,8 @@ function lateRequest() {
 				summary: 'wants to install pg-boss to try it against the queue tests.',
 				command: 'pnpm add pg-boss',
 				choices: ['once', 'session', 'always', 'deny'],
-				at_ms: now()
+				at_ms: now(),
+				flagged: false
 			};
 			logRequest(id, request);
 			patch(id, { op: 'request', request });

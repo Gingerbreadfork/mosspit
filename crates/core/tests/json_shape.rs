@@ -40,6 +40,7 @@ fn thread_update_uses_the_type_kind_and_op_tags() {
                     command: None,
                     choices: Vec::new(),
                     at_ms: 1_700_000_000_500,
+                    flagged: true,
                 }),
             },
         ],
@@ -57,6 +58,7 @@ fn thread_update_uses_the_type_kind_and_op_tags() {
     assert_eq!(patches[1]["delta"], " there");
     assert_eq!(patches[2]["op"], "request");
     assert_eq!(patches[2]["request"]["kind"], "approval");
+    assert_eq!(patches[2]["request"]["flagged"], true);
     assert!(patches[2]["request"]["command"].is_null());
 }
 
@@ -257,6 +259,7 @@ fn pending_view_names_the_conversation_and_the_bot() {
             command: None,
             choices: vec!["main".into()],
             at_ms: 5,
+            flagged: false,
         },
     };
     let json = serde_json::to_value(&ViewUpdate::Pending {

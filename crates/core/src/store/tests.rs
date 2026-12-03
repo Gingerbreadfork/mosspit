@@ -428,6 +428,15 @@ fn every_event_variant_round_trips() {
             summary: "Which branch?".to_owned(),
             command: None,
             choices: vec!["main".to_owned(), "dev".to_owned()],
+            flagged: false,
+        },
+        BackendEvent::RequestOpened {
+            id: RequestId::new("r2"),
+            kind: RequestKind::Approval,
+            summary: "wants to run a command Hermes flagged: delete in root path.".to_owned(),
+            command: Some("rm -rf /tmp/build".to_owned()),
+            choices: vec!["once".to_owned(), "deny".to_owned()],
+            flagged: true,
         },
         BackendEvent::RequestClosed {
             id: RequestId::new("r1"),
@@ -478,6 +487,32 @@ fn every_event_variant_round_trips() {
         .map(|e| e.event)
         .collect();
     assert_eq!(stored, events);
+}
+
+#[test]
+fn a_request_stored_before_flags_existed_reads_as_not_flagged() {
+    let store = store_with_sessions();
+    store
+        .conn()
+        .execute(
+            "INSERT INTO events (session, seq, remote_seq, at_ms, event) VALUES ('s1', 1, NULL, 5, ?1)",
+            [r#"{"type":"request_opened","id":"r1","kind":"approval","summary":"wants to run a command.","command":"ls","choices":["once","deny"]}"#],
+        )
+        .unwrap();
+
+    let stored = store.events_after(&sid("s1"), 0, 10).unwrap();
+
+    assert_eq!(
+        stored[0].event,
+        BackendEvent::RequestOpened {
+            id: RequestId::new("r1"),
+            kind: RequestKind::Approval,
+            summary: "wants to run a command.".to_owned(),
+            command: Some("ls".to_owned()),
+            choices: vec!["once".to_owned(), "deny".to_owned()],
+            flagged: false,
+        }
+    );
 }
 
 #[test]

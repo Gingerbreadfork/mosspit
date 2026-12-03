@@ -826,6 +826,7 @@ async fn a_request_waits_for_an_answer() {
                 summary: "Push fix/reconnect to origin".into(),
                 command: Some("git push origin fix/reconnect".into()),
                 choices: vec!["once".into(), "deny".into()],
+                flagged: false,
             },
         ))
         .unwrap();
@@ -1224,6 +1225,7 @@ pub(super) fn ask(id: &str, kind: RequestKind, summary: &str) -> BackendEvent {
         summary: summary.into(),
         command: None,
         choices: Vec::new(),
+        flagged: false,
     }
 }
 

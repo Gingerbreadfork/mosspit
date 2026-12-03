@@ -468,6 +468,7 @@ async fn the_recorded_command_turn_asks_and_is_allowed_once() {
         summary: "wants to run a command in /tmp/mosspit-test/work.".into(),
         command: Some("/bin/bash -lc 'ls -la'".into()),
         choices: vec!["once".into(), "deny".into()],
+        flagged: false,
     });
     assert_eq!(take(&mut turn, expected.len()).await, expected);
 
@@ -982,6 +983,7 @@ async fn a_file_change_approval_shows_the_paths_and_counts() {
             summary: "wants to change 2 files.".into(),
             command: Some("src/a.rs  +2 \u{2212}1\nsrc/new.rs (new)  +2 \u{2212}0".into()),
             choices: vec!["once".into(), "session".into(), "deny".into()],
+            flagged: false,
         }
     );
     drop(peer);
@@ -1068,6 +1070,7 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
                 summary: "asks: Which language?".into(),
                 command: None,
                 choices: vec!["Rust".into(), "Go".into()],
+                flagged: false,
             },
             BackendEvent::RequestOpened {
                 id: RequestId::new("codex-11-why"),
@@ -1075,6 +1078,7 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
                 summary: "asks: Why now?".into(),
                 command: None,
                 choices: Vec::new(),
+                flagged: false,
             },
         ]
     );
