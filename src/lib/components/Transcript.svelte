@@ -176,6 +176,21 @@
 		return `${rate < 10 ? rate.toFixed(1) : Math.round(rate).toLocaleString()} tokens/s`;
 	}
 
+	/** A finished bot message with only reasoning, while reasoning is hidden, has nothing to show. */
+	function hidden(item: ThreadItem): boolean {
+		if (item.kind !== 'message' || item.author !== 'bot') return false;
+		if (item.text.trim() || item.attachments.length > 0) return false;
+		return !(item.id === last?.id && working) && !(item.reasoning && prefs.showReasoning);
+	}
+
+	/** Keeps the newest reasoning in view while it streams into a box of fixed height. */
+	function tail(text: string) {
+		return (box: HTMLElement) => {
+			void text;
+			box.scrollTop = box.scrollHeight;
+			box.classList.toggle('clipped', box.scrollHeight > box.clientHeight);
+		};
+	}
 
 	// Where the last follow left the reader.
 	let followedTo = 0;
@@ -289,36 +304,41 @@
 {/snippet}
 
 {#snippet row(item: ThreadItem, skippable: boolean)}
-	{#if item.kind !== 'usage' || usageText(item)}
+	{#if (item.kind !== 'usage' || usageText(item)) && !hidden(item)}
 		<div class="row" {@attach skippable && remember}>
 			{#if item.kind === 'message'}
 				{@const sender = item.from}
 				{@const author = sender ? sender.name : item.author === 'you' ? 'You' : name}
+				{@const live = item.id === last?.id && working}
+				{@const thought = item.author === 'bot' && !item.text.trim() && item.attachments.length === 0}
 				<article class:you={item.author === 'you'} class:faded={faded(item)}>
-					<div class="who">
-						{#if sender}
-							{@render passedBy(sender, item.at_ms)}
-						{:else}
-							<span><b>{author}</b> {clockTime(item.at_ms)}</span>
-						{/if}
-						{#if item.text.trim()}
-							<button
-								type="button"
-								class="copy"
-								class:shown={copied?.id === item.id}
-								onclick={() => copy(item)}
-								aria-live="polite"
-							>
-								{copyLabel(item.id)}{#if copied?.id !== item.id}<span class="visually-hidden"
-										>{` ${sender ? `${sender.name}'s` : item.author === 'you' ? 'your' : `${name}'s`} message from ${clockTime(item.at_ms)}`}</span
-									>{/if}
-							</button>
-						{/if}
-					</div>
+					{#if !thought || live}
+						<div class="who">
+							{#if sender}
+								{@render passedBy(sender, item.at_ms)}
+							{:else}
+								<span><b>{author}</b> {clockTime(item.at_ms)}</span>
+							{/if}
+							{#if item.text.trim()}
+								<button
+									type="button"
+									class="copy"
+									class:shown={copied?.id === item.id}
+									onclick={() => copy(item)}
+									aria-live="polite"
+								>
+									{copyLabel(item.id)}{#if copied?.id !== item.id}<span class="visually-hidden"
+											>{` ${sender ? `${sender.name}'s` : item.author === 'you' ? 'your' : `${name}'s`} message from ${clockTime(item.at_ms)}`}</span
+										>{/if}
+								</button>
+							{/if}
+						</div>
+					{/if}
 					{#if item.author === 'bot' && item.reasoning && prefs.showReasoning}
-						<details class="reasoning" open={!item.text.trim()}>
-							<summary>Reasoning</summary>
-							<p>{item.reasoning}</p>
+						{@const thinking = live && !item.text.trim()}
+						<details class="reasoning" class:thinking open={thinking}>
+							<summary>{thinking ? 'Thinking' : 'Reasoning'}</summary>
+							<p {@attach thinking && tail(item.reasoning)}>{item.reasoning}</p>
 						</details>
 					{/if}
 					{#if item.text.trim() && item.author === 'bot'}
@@ -528,11 +548,6 @@
 		opacity: 0.45;
 	}
 
-	.reasoning p {
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
-	}
-
 	.reasoning {
 		margin: 2px 0 4px;
 		color: var(--quiet);
@@ -546,9 +561,23 @@
 	}
 
 	.reasoning p {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 		border-left: 2px solid var(--rule);
 		padding-left: 10px;
 		margin-top: 2px;
+		max-height: 24em;
+		overflow-y: auto;
+	}
+
+	/* While the model thinks only its latest lines show, so a long thought stays small. */
+	.reasoning.thinking p {
+		max-height: 7.5em;
+		overflow: hidden;
+	}
+
+	.reasoning.thinking p:global(.clipped) {
+		mask-image: linear-gradient(to bottom, transparent, black 3em);
 	}
 
 	.usage {
