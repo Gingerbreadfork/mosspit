@@ -9,6 +9,7 @@ mod logfile;
 mod notify;
 mod problems;
 mod running;
+mod updates;
 
 #[cfg(test)]
 mod allow_tests;
@@ -31,6 +32,7 @@ pub fn run() {
     let app = with_desktop_plugins(tauri::Builder::default())
         .plugin(tauri_plugin_opener::init())
         .manage(Quitting::default())
+        .manage(updates::Pending::default())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let faces_dir = app.path().app_cache_dir().ok().map(|dir| dir.join("faces"));
@@ -188,6 +190,10 @@ pub fn run() {
             commands::open_log_folder,
             commands::report_window_error,
             commands::note_update,
+            updates::update_check,
+            updates::update_download,
+            updates::update_install,
+            updates::update_close,
             commands::codex_status,
             commands::codex_sign_in,
             commands::codex_cancel_sign_in,

@@ -1,9 +1,10 @@
-// Finds, downloads and installs new releases through the updater plugin.
-// In a plain browser the demo core stands in for it.
+// Finds, downloads and installs new releases through the app's update commands.
+// In a plain browser the demo core stands in for them.
 
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { relaunch as restart } from '@tauri-apps/plugin-process';
-import { check } from '@tauri-apps/plugin-updater';
 import { inTauri } from './api';
+import type { NewRelease } from './bindings/NewRelease';
 
 export interface FoundUpdate {
 	version: string;
@@ -20,27 +21,18 @@ export interface FoundUpdate {
 /** The newer release, if there is one. */
 export async function checkForUpdate(): Promise<FoundUpdate | null> {
 	if (!inTauri) return (await import('./demo')).demoCheck();
-	const update = await check();
-	if (!update) return null;
+	const release = await invoke<NewRelease | null>('update_check');
+	if (!release) return null;
 	return {
-		version: update.version,
-		notes: update.body ?? '',
+		version: release.version,
+		notes: release.notes,
 		async download(onProgress) {
-			let total = 0;
-			let got = 0;
-			await update.download((event) => {
-				if (event.event === 'Started') {
-					total = event.data.contentLength ?? 0;
-				} else if (event.event === 'Progress') {
-					got += event.data.chunkLength;
-					if (total > 0) onProgress(Math.min(1, got / total));
-				} else {
-					onProgress(1);
-				}
-			});
+			const progress = new Channel<number>();
+			progress.onmessage = onProgress;
+			await invoke('update_download', { progress });
 		},
-		install: () => update.install(),
-		close: () => update.close()
+		install: () => invoke('update_install'),
+		close: () => invoke('update_close')
 	};
 }
 

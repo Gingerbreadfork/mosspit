@@ -4,5 +4,11 @@
   "description": "Self-updates, which only the desktop builds have",
   "windows": ["main"],
   "platforms": ["linux", "macOS", "windows"],
-  "permissions": ["updater:default", "process:allow-restart"]
+  "permissions": [
+    "process:allow-restart",
+    "allow-update-check",
+    "allow-update-download",
+    "allow-update-install",
+    "allow-update-close"
+  ]
 }
