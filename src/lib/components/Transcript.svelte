@@ -162,10 +162,20 @@
 				[item.reasoning_tokens, 'reasoning']
 			] as const
 		).filter(([n]) => n !== null);
-		return parts
+		const counts = parts
 			.map(([n, label], i) => `${(n as number).toLocaleString()} ${i === 0 ? 'tokens ' : ''}${label}`)
 			.join(', ');
+		const speed = tokensPerSecond(item);
+		return speed && counts ? `${counts} · ${speed}` : counts;
 	}
+
+	/** Output tokens over the time the model worked on the turn. */
+	function tokensPerSecond(item: Extract<ThreadItem, { kind: 'usage' }>): string {
+		if (!item.output_tokens || !item.working_ms) return '';
+		const rate = item.output_tokens / (item.working_ms / 1000);
+		return `${rate < 10 ? rate.toFixed(1) : Math.round(rate).toLocaleString()} tokens/s`;
+	}
+
 
 	// Where the last follow left the reader.
 	let followedTo = 0;

@@ -582,7 +582,7 @@ const sessions: Record<string, Session> = {
 					{ id: 'c4', name: 'terminal', input: 'pnpm test gateway -- --repeat 20', status: 'ok', summary: '20 of 20 passed', output: '', started_at_ms: ago(4), finished_at_ms: ago(4) + 44_100 }
 				]
 			},
-			{ kind: 'usage', id: 'u1', at_ms: ago(3), input_tokens: 12123, output_tokens: 917, reasoning_tokens: 260 }
+			{ kind: 'usage', id: 'u1', at_ms: ago(3), input_tokens: 12123, output_tokens: 917, reasoning_tokens: 260, working_ms: 21_400 }
 		],
 		request: {
 			id: 'r1',
@@ -680,7 +680,7 @@ const sessions: Record<string, Session> = {
 		items: [
 			{ kind: 'message', id: 'm1', author: 'you', from: null, at_ms: ago(50), text: 'Find me a dentist appointment next week, after 3:30 pm.', reasoning: '', attachments: [] },
 			{ kind: 'message', id: 'm2', author: 'bot', from: null, at_ms: ago(48), text: 'Tuesday at 15:40 or Thursday at 16:10 are free at Harbour Dental.', reasoning: '', attachments: [] },
-			{ kind: 'usage', id: 'u1', at_ms: ago(48), input_tokens: 2210, output_tokens: 64, reasoning_tokens: null }
+			{ kind: 'usage', id: 'u1', at_ms: ago(48), input_tokens: 2210, output_tokens: 64, reasoning_tokens: null, working_ms: 1_900 }
 		],
 		request: null,
 		seq: 0,
@@ -692,7 +692,7 @@ const sessions: Record<string, Session> = {
 		items: [
 			{ kind: 'message', id: 'm1', author: 'you', from: null, at_ms: ago(92), text: 'Summarise the notes from the planning meeting.', reasoning: '', attachments: [] },
 			{ kind: 'message', id: 'm2', author: 'bot', from: null, at_ms: ago(90), text: 'Three decisions: ship on the 4th, freeze the API, and hire one more tester.', reasoning: '', attachments: [] },
-			{ kind: 'usage', id: 'u1', at_ms: ago(90), input_tokens: 1830, output_tokens: 412, reasoning_tokens: null }
+			{ kind: 'usage', id: 'u1', at_ms: ago(90), input_tokens: 1830, output_tokens: 412, reasoning_tokens: null, working_ms: 8_300 }
 		],
 		request: null,
 		seq: 0,
@@ -855,7 +855,7 @@ const sessions: Record<string, Session> = {
 					}
 				]
 			},
-			{ kind: 'usage', id: 'u1', at_ms: ago(9), input_tokens: 14_210, output_tokens: 388, reasoning_tokens: null },
+			{ kind: 'usage', id: 'u1', at_ms: ago(9), input_tokens: 14_210, output_tokens: 388, reasoning_tokens: null, working_ms: 9_700 },
 			{
 				kind: 'message',
 				id: 'm3',
@@ -1634,7 +1634,7 @@ function pastRun(s: DemoSchedule, due: number, ending: RunEnding, extra: Partial
 	const items: ThreadItem[] = [you(`${id}-1`, minutes, s.message)];
 	if (ending === 'finished') {
 		items.push(said(`${id}-2`, minutes - 1, s.bot === 'reed' ? 'The build is green. One test was slow: `reconnect` took 41 seconds, which is twice its usual time.' : 'Nothing new needs you.'));
-		items.push({ kind: 'usage', id: `${id}-3`, at_ms: at + 60_000, input_tokens: 4_210, output_tokens: 180, reasoning_tokens: null });
+		items.push({ kind: 'usage', id: `${id}-3`, at_ms: at + 60_000, input_tokens: 4_210, output_tokens: 180, reasoning_tokens: null, working_ms: 4_100 });
 	} else if (ending === 'stuck') {
 		items.push({ kind: 'note', id: `${id}-2`, at_ms: at + 2000, tone: 'stuck', text: run.reason });
 	} else if (ending === 'stopped') {
@@ -2539,7 +2539,7 @@ function returnWaiting(session: string) {
 
 /** Ends a turn with its usage. */
 function finishTurn(session: string, input: number, output: number, reasoning: number | null = null) {
-	patch(session, { op: 'push', item: { kind: 'usage', id: fresh('u'), at_ms: now(), input_tokens: input, output_tokens: output, reasoning_tokens: reasoning } });
+	patch(session, { op: 'push', item: { kind: 'usage', id: fresh('u'), at_ms: now(), input_tokens: input, output_tokens: output, reasoning_tokens: reasoning, working_ms: null } });
 	recordUsage(session, now(), input, output);
 	emit({ type: 'usage_changed', session });
 	sessions[session].timers = [];
@@ -2638,7 +2638,7 @@ function startTrialTurn(trial: string, message: string) {
 		...chunks.map((delta): [number, () => void] => [140, () => patch(trial, { op: 'append_text', id: reply, delta })]),
 		[300, () => {
 			const input = 840 + Math.round((instructions[trial] ?? '').length / 4);
-			patch(trial, { op: 'push', item: { kind: 'usage', id: fresh('u'), at_ms: now(), input_tokens: input, output_tokens: chunks.length * 3, reasoning_tokens: 12 } });
+			patch(trial, { op: 'push', item: { kind: 'usage', id: fresh('u'), at_ms: now(), input_tokens: input, output_tokens: chunks.length * 3, reasoning_tokens: 12, working_ms: null } });
 			s.timers = [];
 			setState(trial, 'done');
 		}]

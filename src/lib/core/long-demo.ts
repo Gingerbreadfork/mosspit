@@ -154,7 +154,7 @@ export function longConversation(turns: number, endMs: number, seed = 1): Thread
 			items.push({ kind: 'message', id: `L${i}r`, author: 'bot', from: null, at_ms: at + 30_000, text: reply(rand, i % 5 === 2), reasoning, attachments: [] });
 		}
 		const input = 2_000 + i * 40 + Math.floor(rand() * 500);
-		items.push({ kind: 'usage', id: `L${i}u`, at_ms: at + 61_000, input_tokens: input, output_tokens: 80 + Math.floor(rand() * 900), reasoning_tokens: reasoning ? 40 + Math.floor(rand() * 200) : null });
+		items.push({ kind: 'usage', id: `L${i}u`, at_ms: at + 61_000, input_tokens: input, output_tokens: 80 + Math.floor(rand() * 900), reasoning_tokens: reasoning ? 40 + Math.floor(rand() * 200) : null, working_ms: 4000 + Math.floor(rand() * 20_000) });
 	}
 	return items;
 }

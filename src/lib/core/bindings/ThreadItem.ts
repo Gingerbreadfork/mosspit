@@ -21,4 +21,9 @@ attachments: Array<Attachment>,
  * The bot that wrote this message and passed it on. Its turn answers it, so the
  * author is still `You`.
  */
-from: SenderView | null, } | { "kind": "tools", id: string, calls: Array<ToolCallView>, } | { "kind": "usage", id: string, at_ms: number, input_tokens: number | null, output_tokens: number | null, reasoning_tokens: number | null, } | { "kind": "note", id: string, at_ms: number, tone: Tone, text: string, } | { "kind": "passed", id: string, at_ms: number, to: SenderView, held: boolean, };
+from: SenderView | null, } | { "kind": "tools", id: string, calls: Array<ToolCallView>, } | { "kind": "usage", id: string, at_ms: number, input_tokens: number | null, output_tokens: number | null, reasoning_tokens: number | null, 
+/**
+ * How long the model spent working on the turn, leaving out tools and waits for the
+ * person. `None` when the turn was too short to say.
+ */
+working_ms: number | null, } | { "kind": "note", id: string, at_ms: number, tone: Tone, text: string, } | { "kind": "passed", id: string, at_ms: number, to: SenderView, held: boolean, };

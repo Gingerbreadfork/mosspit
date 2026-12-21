@@ -46,6 +46,9 @@ pub enum ThreadItem {
         input_tokens: Option<u64>,
         output_tokens: Option<u64>,
         reasoning_tokens: Option<u64>,
+        /// How long the model spent working on the turn, leaving out tools and waits for the
+        /// person. `None` when the turn was too short to say.
+        working_ms: Option<u64>,
     },
     /// A one-line record, such as "Stopped." or an error.
     Note {
@@ -264,6 +267,64 @@ pub struct ThreadBuilder {
     joined: BTreeMap<u64, Vec<(String, Vec<Attachment>)>>,
     /// The numbers of the moves after which the next turn starts a new session, oldest first.
     moves: Vec<u64>,
+    working: Working,
+}
+
+/// Times the stretches of a turn in which the model, not a tool or the person, has the turn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Working {
+    /// When the current stretch began. `None` while a tool runs or a request waits.
+    since: Option<i64>,
+    /// When the model last produced something.
+    last: i64,
+    /// The time of the stretches already closed.
+    spent: i64,
+    /// Tools running and requests waiting.
+    paused: u32,
+}
+
+/// Turns that took less are left without a speed, as their timing says too little.
+const SHORTEST_MS: i64 = 500;
+
+impl Working {
+    fn start(&mut self, at_ms: i64) {
+        *self = Self {
+            since: Some(at_ms),
+            last: at_ms,
+            ..Self::default()
+        };
+    }
+
+    fn output(&mut self, at_ms: i64) {
+        self.last = self.last.max(at_ms);
+    }
+
+    fn close(&mut self, at_ms: i64) {
+        if let Some(since) = self.since.take() {
+            self.spent += (at_ms - since).max(0);
+        }
+    }
+
+    fn pause(&mut self, at_ms: i64) {
+        self.close(at_ms);
+        self.paused += 1;
+    }
+
+    fn resume(&mut self, at_ms: i64) {
+        self.paused = self.paused.saturating_sub(1);
+        if self.paused == 0 {
+            self.since = Some(at_ms);
+            self.last = at_ms;
+        }
+    }
+
+    /// The time worked since the last count, which starts the next one.
+    fn take(&mut self) -> Option<u64> {
+        let last = self.last;
+        self.close(last);
+        let spent = std::mem::take(&mut self.spent);
+        (spent >= SHORTEST_MS).then_some(spent as u64)
+    }
 }
 
 impl ThreadBuilder {
@@ -277,6 +338,7 @@ impl ThreadBuilder {
         let at_ms = event.at_ms;
         let mut out = Vec::new();
         self.track_turn(event);
+        self.track_working(event);
         match &event.event {
             BackendEvent::UserMessage {
                 text,
@@ -428,6 +490,27 @@ impl ThreadBuilder {
             }
         }
         out
+    }
+
+    fn track_working(&mut self, event: &StoredEvent) {
+        let at_ms = event.at_ms;
+        let working = &mut self.working;
+        match &event.event {
+            BackendEvent::TurnStarted => working.start(at_ms),
+            BackendEvent::Text { .. } | BackendEvent::Reasoning { .. } => working.output(at_ms),
+            BackendEvent::ToolStarted { .. } | BackendEvent::RequestOpened { .. } => {
+                working.pause(at_ms)
+            }
+            BackendEvent::ToolFinished { .. } | BackendEvent::RequestClosed { .. } => {
+                working.resume(at_ms)
+            }
+            BackendEvent::UserMessage { .. }
+            | BackendEvent::TurnEnded { .. }
+            | BackendEvent::Error { .. }
+            | BackendEvent::TakenBack { .. }
+            | BackendEvent::Continued => *working = Working::default(),
+            _ => {}
+        }
     }
 
     /// Keeps the summary of the last turn up to date. Tool calls are counted where they are added.
@@ -918,6 +1001,7 @@ impl ThreadBuilder {
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
             reasoning_tokens: usage.reasoning_tokens,
+            working_ms: self.working.take(),
         };
         self.push(out, item);
     }
@@ -1245,10 +1329,46 @@ mod tests {
                     input_tokens: Some(10),
                     output_tokens: Some(20),
                     reasoning_tokens: None,
+                    working_ms: Some(3000),
                 },
             ]
         );
         assert_eq!(builder.request(), None);
+    }
+
+    fn working_ms(builder: &ThreadBuilder) -> Option<u64> {
+        builder.items().iter().find_map(|item| match item {
+            ThreadItem::Usage { working_ms, .. } => *working_ms,
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn working_time_leaves_out_tools_and_requests() {
+        let (builder, _) = run(vec![
+            user("hi"),
+            BackendEvent::TurnStarted,
+            text("a"),
+            tool("t1"),
+            opened("r1"),
+            closed("r1", RequestOutcome::Allowed),
+            finished("t1", true),
+            tool("t2"),
+            tool("t3"),
+            finished("t2", true),
+            finished("t3", true),
+            text("b"),
+            usage(),
+            ended(EndReason::Completed),
+        ]);
+        // Start to t1, t1's end to t2, then t3's end to the last text.
+        assert_eq!(working_ms(&builder), Some(2000 + 1000 + 1000));
+    }
+
+    #[test]
+    fn no_working_time_without_a_start() {
+        let (builder, _) = run(vec![user("hi"), text("a"), text("b"), usage()]);
+        assert_eq!(working_ms(&builder), None);
     }
 
     #[test]

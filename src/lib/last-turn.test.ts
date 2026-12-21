@@ -26,7 +26,7 @@ describe('lastMessage', () => {
 
 describe('lastReply', () => {
 	it('is the bot’s last message with text after the person’s last message', () => {
-		const usage: ThreadItem = { kind: 'usage', id: 'u', at_ms: 5, input_tokens: 1, output_tokens: 1, reasoning_tokens: null };
+		const usage: ThreadItem = { kind: 'usage', id: 'u', at_ms: 5, input_tokens: 1, output_tokens: 1, reasoning_tokens: null, working_ms: null };
 		const items = [you('1', 'a'), bot('2', 'first'), tools, bot('4', 'second'), usage];
 		expect(lastReply(items)?.id).toBe('4');
 	});

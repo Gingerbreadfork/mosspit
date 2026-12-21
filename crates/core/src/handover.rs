@@ -186,6 +186,7 @@ mod tests {
                 input_tokens: Some(1),
                 output_tokens: Some(1),
                 reasoning_tokens: None,
+                working_ms: None,
             },
         ];
         let text = compose(&items).unwrap();
