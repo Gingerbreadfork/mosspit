@@ -34,7 +34,9 @@ struct Found;
 #[cfg(desktop)]
 impl Pending {
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<Found>> {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -134,7 +136,10 @@ pub async fn update_install(pending: State<'_, Pending>) -> Result<(), String> {
 /// Lets go of the release and its package.
 #[tauri::command]
 pub fn update_close(pending: State<'_, Pending>) {
-    *pending.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    *pending
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
 }
 
 #[cfg(desktop)]
@@ -199,7 +204,12 @@ mod dnf {
 
     /// What dnf said last, which names the reason it stopped.
     pub fn failure(stderr: &str) -> String {
-        match stderr.lines().rev().map(str::trim).find(|line| !line.is_empty()) {
+        match stderr
+            .lines()
+            .rev()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+        {
             Some(line) => format!("dnf stopped: {line}"),
             None => "dnf could not install it.".to_owned(),
         }
