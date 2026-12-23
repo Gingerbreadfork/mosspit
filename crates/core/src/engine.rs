@@ -2137,21 +2137,16 @@ impl Engine {
 
     /// Asks the backend to stop the running turn. A timer flags a stop nothing confirms.
     pub async fn stop(&self, session: &SessionId) -> Result<(), EngineError> {
-        let turn = {
-            let live = lock(&self.inner.live);
-            match live.get(session) {
-                Some(state) if state.tracker.active() => state.turn.clone(),
-                _ => return Ok(()),
-            }
+        let Some((number, turn)) = self.transition_turn(session, Input::StopRequested)? else {
+            return Ok(());
         };
-        self.transition(session, Input::StopRequested)?;
         // The timer starts first so a stop call that never returns is still reported.
         let engine = self.clone();
         let timed = session.clone();
         let wait = self.inner.stop_timeout;
         tokio::spawn(async move {
             tokio::time::sleep(wait).await;
-            let _ = engine.transition(&timed, Input::StopTimedOut);
+            let _ = engine.transition(&timed, Input::StopTimedOut { turn: number });
         });
         if let Some(turn) = turn {
             let record = self.session_record(session)?;
@@ -2693,7 +2688,7 @@ impl Engine {
         // Stop a turn whose stop was pressed before it had an id, or whose session was deleted
         // meanwhile. A turn whose request was dropped never reached the backend, so it isn't told.
         let gone = !lock(&self.inner.live).contains_key(&session);
-        if reached && (self.stopping(&session) || gone) {
+        if reached && (self.asked_to_stop(&session) || gone) {
             let _ = backend.stop(&turn.id).await;
         }
         // Messages sent before the turn had an id go to it now.
@@ -2726,7 +2721,7 @@ impl Engine {
                     if !lock(&self.inner.live).contains_key(session) {
                         return Unanswered::Gone;
                     }
-                    if self.stopping(session) {
+                    if self.asked_to_stop(session) {
                         return Unanswered::Stopped;
                     }
                 }
@@ -3675,11 +3670,21 @@ impl Engine {
 
     /// Applies an input that isn't a stored event, such as a stop request.
     fn transition(&self, session: &SessionId, input: Input<'_>) -> Result<(), EngineError> {
+        self.transition_turn(session, input).map(|_| ())
+    }
+
+    /// As `transition`. Returns the turn the input reached, as the tracker counts it and by the
+    /// backend's id once it has one, or none when no turn runs.
+    fn transition_turn(
+        &self,
+        session: &SessionId,
+        input: Input<'_>,
+    ) -> Result<Option<(u64, Option<TurnId>)>, EngineError> {
         let at_ms = self.now();
-        let changed = {
+        let (reached, changed) = {
             let mut live = lock(&self.inner.live);
             let Some(state) = live.get_mut(session) else {
-                return Ok(());
+                return Ok(None);
             };
             let before = (state.tracker.state(), state.tracker.stopping());
             let was_active = state.tracker.active();
@@ -3694,11 +3699,16 @@ impl Engine {
             let started = (!was_active && state.tracker.active() && state.unannounced.is_none())
                 .then(|| state.bot.clone().filter(|_| !state.trial))
                 .flatten();
-            (before != (after, state.tracker.stopping())).then_some((
+            let reached = state
+                .tracker
+                .active()
+                .then(|| (state.tracker.turn(), state.turn.clone()));
+            let changed = (before != (after, state.tracker.stopping())).then_some((
                 after,
                 before.0 != after,
                 started,
-            ))
+            ));
+            (reached, changed)
         };
         if let Some((state, state_changed, started)) = changed {
             if state_changed {
@@ -3709,7 +3719,7 @@ impl Engine {
                 self.emit_moment(Moment::TurnStarted { bot });
             }
         }
-        Ok(())
+        Ok(reached)
     }
 
     /// What a backend's failure of a turn says. A Hermes bot whose key was refused points at
@@ -3782,16 +3792,11 @@ impl Engine {
         self.ingest(session, &event)
     }
 
+    /// Whether the person asked the running turn to stop, even if nothing confirmed it in time.
     fn asked_to_stop(&self, session: &SessionId) -> bool {
         lock(&self.inner.live).get(session).is_some_and(|state| {
             state.tracker.stopping() || state.tracker.state() == RunState::StopUnconfirmed
         })
-    }
-
-    fn stopping(&self, session: &SessionId) -> bool {
-        lock(&self.inner.live)
-            .get(session)
-            .is_some_and(|state| state.tracker.stopping())
     }
 
     fn turn_active(&self, session: &SessionId) -> bool {

@@ -890,6 +890,33 @@ async fn a_stop_nothing_confirms_is_flagged_then_settles() {
 }
 
 #[tokio::test]
+async fn an_earlier_turns_stop_never_flags_a_later_one() {
+    let limit = Duration::from_millis(600);
+    let rig = rig_full(
+        Store::open_in_memory().unwrap(),
+        Duration::from_secs(5),
+        limit,
+    );
+    let (stub, feeds) = stub(2);
+    let session = rig.stub_bot(stub);
+    let stopped = BackendEvent::TurnEnded {
+        reason: EndReason::Stopped,
+    };
+
+    rig.engine.send(&session, "One").await.unwrap();
+    rig.engine.stop(&session).await.unwrap();
+    feeds[0].send(at(0, stopped)).unwrap();
+    rig.wait_for(&session, RunState::Idle).await;
+    tokio::time::sleep(limit / 2).await;
+
+    rig.engine.send(&session, "Two").await.unwrap();
+    let pressed = std::time::Instant::now();
+    rig.engine.stop(&session).await.unwrap();
+    rig.wait_for(&session, RunState::StopUnconfirmed).await;
+    assert!(pressed.elapsed() >= limit, "{:?}", pressed.elapsed());
+}
+
+#[tokio::test]
 async fn a_stop_pressed_before_the_turn_has_an_id_still_reaches_the_backend() {
     let (stub, feeds) = stub(1);
     let rig = rig();

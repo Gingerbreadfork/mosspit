@@ -932,6 +932,44 @@ async fn hermes_stop_that_the_backend_never_answers_is_flagged() {
     assert_eq!(server.requests()[2].path, format!("/v1/runs/{RUN}/stop"));
 }
 
+#[tokio::test]
+async fn hermes_a_stop_pressed_during_a_slow_start_still_stops_the_run() {
+    let server = FakeServer::start().await;
+    let rig = rig();
+    let session = rig.hermes_bot(&server).await;
+    // The run is accepted well after the stop has gone unconfirmed.
+    server.enqueue(Reply::Later(
+        Duration::from_millis(600),
+        Box::new(created()),
+    ));
+    let events = format!("/v1/runs/{RUN}/events");
+    server.enqueue_for(
+        &events,
+        Reply::Sse(vec![
+            delta(0, "Working"),
+            Step::Wait(Duration::from_millis(500)),
+            event(
+                1,
+                json!({ "event": "run.cancelled", "completed": false, "interrupted": true }),
+            ),
+        ]),
+    );
+    let stop = format!("/v1/runs/{RUN}/stop");
+    server.enqueue_for(&stop, Reply::json(200, r#"{"status":"stopping"}"#));
+
+    rig.engine.send(&session, "Go").await.unwrap();
+    rig.engine.stop(&session).await.unwrap();
+    rig.settle(&session, RunState::StopUnconfirmed).await;
+    let stops = || server.requests().iter().filter(|r| r.path == stop).count();
+    assert_eq!(stops(), 0);
+
+    rig.wait_for_text(&session, "Bot: Working").await;
+    assert_eq!(stops(), 1);
+    // Nothing has confirmed the stop yet, so the row still says so.
+    assert_eq!(rig.state(&session), RunState::StopUnconfirmed);
+    rig.settle(&session, RunState::Idle).await;
+}
+
 // The app closing in the middle of a turn
 
 /// A rig on a database file. Its streams never time out, so the engine that is left

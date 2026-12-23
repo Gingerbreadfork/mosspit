@@ -35,8 +35,11 @@ pub enum Input<'a> {
     /// The user's message was sent and a turn is starting.
     Submitted,
     StopRequested,
-    /// No confirming event arrived in time after a stop request.
-    StopTimedOut,
+    /// No confirming event arrived in time after a stop request in this turn, as `turn` counts
+    /// them. It does nothing to a later turn.
+    StopTimedOut {
+        turn: u64,
+    },
     /// The connection dropped and the turn couldn't be resumed.
     ConnectionLost,
     /// The user opened the session and saw the result.
@@ -47,6 +50,8 @@ pub enum Input<'a> {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunTracker {
     active: bool,
+    /// How many turns have started.
+    turns: u64,
     /// The state shown while no turn is active.
     resting: RunState,
     tools: BTreeSet<ToolCallId>,
@@ -82,6 +87,11 @@ impl RunTracker {
         self.active
     }
 
+    /// The number of the last turn started, which tells it from the ones before and after.
+    pub fn turn(&self) -> u64 {
+        self.turns
+    }
+
     pub fn state(&self) -> RunState {
         if !self.active {
             self.resting
@@ -110,8 +120,8 @@ impl RunTracker {
                     self.stopping = true;
                 }
             }
-            Input::StopTimedOut => {
-                if self.active && self.stopping {
+            Input::StopTimedOut { turn } => {
+                if self.active && self.stopping && turn == self.turns {
                     self.stopping = false;
                     self.stop_timed_out = true;
                 }
@@ -207,6 +217,7 @@ impl RunTracker {
     fn start(&mut self) {
         self.clear();
         self.active = true;
+        self.turns += 1;
     }
 
     fn finish(&mut self, resting: RunState) {
@@ -242,12 +253,13 @@ mod tests {
     }
 
     impl Step {
-        fn input(&self) -> Input<'_> {
+        /// The input as it reaches a tracker whose last turn is `turn`.
+        fn input(&self, turn: u64) -> Input<'_> {
             match self {
                 Step::Ev(event) => Input::Event(event),
                 Step::Submitted => Input::Submitted,
                 Step::StopRequested => Input::StopRequested,
-                Step::StopTimedOut => Input::StopTimedOut,
+                Step::StopTimedOut => Input::StopTimedOut { turn },
                 Step::ConnectionLost => Input::ConnectionLost,
                 Step::Read => Input::Read,
             }
@@ -319,7 +331,7 @@ mod tests {
     fn a_failed_tool_strains_the_turn_until_a_tool_works_or_the_turn_ends() {
         let mut tracker = RunTracker::new();
         let mut strained = |step: Step| {
-            tracker.apply(step.input());
+            tracker.apply(step.input(tracker.turn()));
             tracker.strained()
         };
         assert!(!strained(Submitted));
@@ -349,7 +361,7 @@ mod tests {
     fn tool_calls_that_work_are_counted_for_the_running_turn_only() {
         let mut tracker = RunTracker::new();
         let mut worked = |step: Step| {
-            tracker.apply(step.input());
+            tracker.apply(step.input(tracker.turn()));
             tracker.worked()
         };
         assert_eq!(worked(Submitted), 0);
@@ -699,7 +711,7 @@ mod tests {
         for (name, steps) in scenarios() {
             let mut tracker = RunTracker::new();
             for (index, (step, state, stopping)) in steps.iter().enumerate() {
-                let got = tracker.apply(step.input());
+                let got = tracker.apply(step.input(tracker.turn()));
                 assert_eq!(got, *state, "{name}: state after step {index}");
                 assert_eq!(
                     tracker.state(),
@@ -713,6 +725,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_stop_that_timed_out_counts_only_in_its_own_turn() {
+        let mut tracker = RunTracker::new();
+        tracker.apply(Input::Submitted);
+        let first = tracker.turn();
+        tracker.apply(Input::StopRequested);
+        tracker.apply(Input::Event(&BackendEvent::TurnEnded {
+            reason: EndReason::Stopped,
+        }));
+        tracker.apply(Input::Submitted);
+        tracker.apply(Input::StopRequested);
+        assert_ne!(tracker.turn(), first);
+
+        assert_eq!(tracker.apply(Input::StopTimedOut { turn: first }), Thinking);
+        assert!(tracker.stopping());
+        let turn = tracker.turn();
+        assert_eq!(tracker.apply(Input::StopTimedOut { turn }), StopUnconfirmed);
     }
 
     #[test]
@@ -732,7 +763,7 @@ mod tests {
             request_opened("r1"),
             StopRequested,
         ] {
-            tracker.apply(step.input());
+            tracker.apply(step.input(tracker.turn()));
         }
         let json = serde_json::to_string(&tracker).unwrap();
         let mut back: RunTracker = serde_json::from_str(&json).unwrap();
@@ -740,8 +771,8 @@ mod tests {
         assert_eq!(back.state(), Waiting);
         assert!(back.stopping());
 
-        assert_eq!(back.apply(request_closed("r1").input()), Tool);
-        assert_eq!(back.apply(tool_finished("t1").input()), Tool);
-        assert_eq!(back.apply(tool_finished("t2").input()), Thinking);
+        assert_eq!(back.apply(request_closed("r1").input(1)), Tool);
+        assert_eq!(back.apply(tool_finished("t1").input(1)), Tool);
+        assert_eq!(back.apply(tool_finished("t2").input(1)), Thinking);
     }
 }
