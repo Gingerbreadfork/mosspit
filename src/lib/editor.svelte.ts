@@ -237,6 +237,10 @@ export class BotDraft {
 				this.chosen = { ...this.savedAgent.options };
 				this.optionsFor = this.backendId;
 			}
+		} else {
+			this.handle = '';
+			// A server starts on its own default.
+			if (this.isChat) this.effort = '';
 		}
 		this.fillModels();
 	}
@@ -250,9 +254,6 @@ export class BotDraft {
 		if (!editing) {
 			this.models = [];
 			this.model = '';
-			this.handle = '';
-			// A server starts on its own default.
-			if (this.isChat) this.effort = '';
 		}
 		this.loadingModels = false;
 		if (this.isAgent) {
@@ -314,8 +315,11 @@ export class BotDraft {
 	/** Keeps the thinking effort when the new model has it, and starts on its default otherwise. */
 	modelChanged() {
 		if (this.hasPlace) this.effort = this.effortFor();
-		// On a server the effort stays only with the model it was chosen for.
-		else if (this.isChat) this.effort = !this.moving && this.model === this.savedModel ? this.savedEffort : '';
+		// On a server the effort stays only with the backend and model it was chosen for.
+		else if (this.isChat) {
+			const same = this.backendId === this.savedBackend && this.model === this.savedModel;
+			this.effort = same ? this.savedEffort : '';
+		}
 	}
 
 	private effortFor(): string {
