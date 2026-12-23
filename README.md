@@ -170,6 +170,7 @@ In **Schedules**, press **New**, choose a bot and write the message it should be
 ## What stays on your computer
 
 - Conversations, attachments, bots, schedules and settings are kept in a SQLite database at `~/.local/share/app.mosspit.client/mosspit.db`.
+- When an update changes the database's format, Mosspit first makes a copy of it beside it, named `mosspit.db.before-v<N>`, where `<N>` is the number of the old format. Mosspit does not delete these copies, so conversations you delete later are still in them.
 - API keys are kept in your desktop's key store, never in the database. Every call to a backend is made from the app's Rust core, so keys never reach the window that draws the interface.
 - A Hermes server keeps its own copy of every conversation held on it. So does Codex for a bot on your ChatGPT subscription, Claude Code for a bot on it, and a command-line agent for each bot that runs on it. An OpenAI-compatible server is sent the whole conversation each turn and Mosspit keeps it. When a bot moves to another backend, the earlier conversation is sent to the new one with your next message, and what the old one kept stays there.
 - Codex keeps your ChatGPT sign-in itself. Mosspit only asks it whether you are signed in, which plan you have and how much of your usage limits is used, and keeps none of that.
