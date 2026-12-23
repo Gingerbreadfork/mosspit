@@ -19,6 +19,7 @@ pub const LOOK_EVERY: Duration = Duration::from_secs(30);
 /// Runs in a row that end stuck before a schedule pauses itself.
 pub const FAILURES_TO_PAUSE: u32 = 3;
 pub const STILL_GOING: &str = "the last run was still going.";
+pub const NOT_STARTED: &str = "Mosspit couldn't start it.";
 const PASSED: &str = "Choose a time that hasn't passed yet.";
 
 /// A schedule as the person fills it in.
@@ -255,8 +256,8 @@ impl Engine {
         self.schedule_view_of(id)
     }
 
-    /// Starts a run at once. The next due time stays where it is. Refused while the last run
-    /// is still going.
+    /// Starts a run at once, leaving the next due time where it is. Refused while the last run
+    /// is still going. A run that fails to start is recorded as skipped and never tried again.
     pub async fn run_schedule_now(&self, id: &ScheduleId) -> Result<(), EngineError> {
         let _starting = self.inner.starting.lock().await;
         let record = self.schedule_record(id)?;
@@ -282,7 +283,15 @@ impl Engine {
         else {
             return Err(not_found("schedule", &record.id));
         };
-        self.start_run(&record, run).await
+        let started = self.start_run(&record, run).await;
+        if started.is_err() {
+            lock(&self.inner.given_up).insert(run);
+            if self.give_up(run).is_err() {
+                // The next pass records it.
+                self.inner.passed.store(false, Ordering::SeqCst);
+            }
+        }
+        started
     }
 
     /// A schedule's newest runs, at most `limit` of them, the newest first, with what each
@@ -608,10 +617,10 @@ impl Engine {
         Ok(())
     }
 
-    /// Settles what the last time the app ran left half done: an occurrence claimed whose run
-    /// never started, or a run whose message was never sent. A run that failed to start since
-    /// is settled too. Each runs now, or is recorded as missed when it is late and its schedule
-    /// skips late runs. One that fails holds up no other, and the error is returned at the end.
+    /// Settles runs left half started, when the app last closed or by a failure since: claimed
+    /// ones, and ones whose message was never sent. Each runs now, or is recorded as missed when
+    /// it is late and its schedule skips late runs. One that fails holds up no other, and the
+    /// error is returned at the end.
     async fn settle_left_over(&self) -> Result<(), EngineError> {
         let _starting = self.inner.starting.lock().await;
         let store = &self.inner.store;
@@ -631,6 +640,9 @@ impl Engine {
 
     async fn settle_claimed(&self, run: &RunRecord) -> Result<(), EngineError> {
         let store = &self.inner.store;
+        if lock(&self.inner.given_up).contains(&run.id) {
+            return self.give_up(run.id);
+        }
         let Some(record) = self.runnable(run)? else {
             store.settle_run(run.id, RunKind::Missed, "")?;
             log::run_missed(&run.schedule);
@@ -640,7 +652,9 @@ impl Engine {
     }
 
     async fn settle_unsent(&self, run: &RunRecord) -> Result<(), EngineError> {
-        let store = &self.inner.store;
+        if lock(&self.inner.given_up).contains(&run.id) {
+            return self.give_up(run.id);
+        }
         let Some(session) = &run.session else {
             return Ok(());
         };
@@ -650,13 +664,39 @@ impl Engine {
                 self.log_started(run.id);
             }
             None => {
-                // Recorded first, since the run is no longer found once its conversation is gone.
-                store.settle_run(run.id, RunKind::Missed, "")?;
-                lock(&self.inner.live).remove(session);
-                store.delete_conversation(session)?;
+                self.never_sent(run.id, session, RunKind::Missed, "")?;
                 log::run_missed(&run.schedule);
             }
         }
+        Ok(())
+    }
+
+    /// Records a run that failed to start as skipped. One that ended meanwhile stays as it is.
+    fn give_up(&self, run: i64) -> Result<(), EngineError> {
+        let store = &self.inner.store;
+        let Some(record) = store.run(run)?.filter(|run| run.outcome.is_none()) else {
+            return Ok(());
+        };
+        match &record.session {
+            Some(session) => self.never_sent(run, session, RunKind::Skipped, NOT_STARTED)?,
+            None => store.settle_run(run, RunKind::Skipped, NOT_STARTED)?,
+        }
+        self.emit_schedules();
+        Ok(())
+    }
+
+    /// Records what became of a run whose message was never sent, and deletes its conversation.
+    fn never_sent(
+        &self,
+        run: i64,
+        session: &SessionId,
+        kind: RunKind,
+        reason: &str,
+    ) -> Result<(), EngineError> {
+        // Recorded first, since the run is no longer found once its conversation is gone.
+        self.inner.store.settle_run(run, kind, reason)?;
+        lock(&self.inner.live).remove(session);
+        self.inner.store.delete_conversation(session)?;
         Ok(())
     }
 

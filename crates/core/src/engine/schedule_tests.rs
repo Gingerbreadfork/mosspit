@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use serde_json::json;
 
 use super::conversation_tests::{bodies, created, event, hermes_run};
-use super::schedules::{FAILURES_TO_PAUSE, LOOK_EVERY, STILL_GOING, ScheduleDraft};
+use super::schedules::{FAILURES_TO_PAUSE, LOOK_EVERY, NOT_STARTED, STILL_GOING, ScheduleDraft};
 use super::tests::{Collector, Rig, reply};
 use super::*;
 use crate::cost::{Billing, Micros};
@@ -890,6 +890,79 @@ async fn a_run_that_keeps_failing_to_start_is_logged_once_when_it_does() {
     rig.pass().await;
     assert_eq!(logged(), ["run_started_late"]);
     assert_eq!(fake.messages(), [MESSAGE]);
+}
+
+// A Run now that fails to start is over, since the person saw the error and may press it again.
+
+#[tokio::test]
+async fn a_run_now_that_fails_to_start_never_starts_by_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    let fake = Fake::start(BackendKind::OpenAi).await;
+    let first = timed(Store::open(&path).unwrap(), "2026-06-10T08:00+10:00");
+    let bot = fern(&first, &fake).await;
+    let id = first.make(&bot.id, daily(9, 0), CatchUp::Skip);
+    first.pass().await;
+
+    let database = refuse(&path, "OF kind ON schedule_runs WHEN NEW.kind = 'ran'");
+    assert!(first.engine.run_schedule_now(&id).await.is_err());
+    database.execute_batch("DROP TRIGGER refuse").unwrap();
+    let skipped = (RunEnding::Skipped, false, NOT_STARTED.to_owned());
+    assert_eq!(first.runs(&id), std::slice::from_ref(&skipped));
+    let view = first.view(&id);
+    assert_eq!((view.failures, view.last_ran_ms), (0, None));
+
+    // Pressed again, it runs once.
+    fake.answer("Built.");
+    first.engine.run_schedule_now(&id).await.unwrap();
+    first.wait_run(&id, RunState::Done).await;
+    drop(first);
+    let second = timed(Store::open(&path).unwrap(), "2026-06-10T08:10+10:00");
+    second.engine.recover().await.unwrap();
+    second.pass().await;
+    assert_eq!(
+        second.runs(&id),
+        [(RunEnding::Finished, false, String::new()), skipped]
+    );
+    assert_eq!(fake.messages(), [MESSAGE]);
+}
+
+#[tokio::test]
+async fn a_failed_run_now_that_cannot_be_recorded_at_first_still_never_starts() {
+    // One fails before its conversation is made, the other before its message is sent.
+    for changes in [
+        "ON schedule_runs",
+        "OF kind, outcome ON schedule_runs WHEN OLD.kind = 'ran'",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mosspit.db");
+        let fake = Fake::start(BackendKind::OpenAi).await;
+        let rig = timed(Store::open(&path).unwrap(), "2026-06-10T08:00+10:00");
+        let bot = fern(&rig, &fake).await;
+        let id = rig.make(&bot.id, daily(9, 0), CatchUp::RunLate);
+        rig.pass().await;
+        let store = &rig.engine.inner.store;
+        let takes_schedules = store.backends().unwrap().remove(0);
+        let mut takes_none = takes_schedules.clone();
+        takes_none.kind = BackendKind::Acp;
+        takes_none.agent = "antigravity".into();
+        store.save_backend(&takes_none).unwrap();
+
+        let database = refuse(&path, changes);
+        assert!(rig.engine.run_schedule_now(&id).await.is_err());
+        store.save_backend(&takes_schedules).unwrap();
+        assert!(rig.engine.schedule_pass().await.is_err());
+
+        database.execute_batch("DROP TRIGGER refuse").unwrap();
+        rig.pass().await;
+        assert_eq!(
+            rig.runs(&id),
+            [(RunEnding::Skipped, false, NOT_STARTED.to_owned())]
+        );
+        assert_eq!(rig.view(&id).failures, 0);
+        assert!(store.run_sessions(&id).unwrap().is_empty());
+        assert!(fake.messages().is_empty());
+    }
 }
 
 // An occurrence is skipped while the last run is still going.

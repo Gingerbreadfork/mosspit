@@ -282,6 +282,8 @@ struct Inner {
     /// Set once a pass has settled every run left half started, and cleared when one fails to
     /// start, so the next pass settles it.
     passed: AtomicBool,
+    /// Runs started by hand that failed to start. None of them is started later.
+    given_up: Mutex<HashSet<i64>>,
     /// Wakes the scheduler early when a schedule changes.
     wake: tokio::sync::Notify,
     /// Held while a schedule's run is checked and started, so two never start at once.
@@ -500,6 +502,7 @@ impl Engine {
                 interviews: Mutex::new(HashMap::new()),
                 hour12: AtomicBool::new(false),
                 passed: AtomicBool::new(false),
+                given_up: Mutex::new(HashSet::new()),
                 wake: tokio::sync::Notify::new(),
                 starting: tokio::sync::Mutex::new(()),
                 restoring: Mutex::new(()),
