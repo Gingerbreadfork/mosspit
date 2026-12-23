@@ -1196,6 +1196,44 @@ async fn editing_changes_only_future_runs_and_deleting_stops_the_run_and_removes
 }
 
 #[tokio::test]
+async fn a_run_keeps_the_name_and_face_of_the_bot_that_ran_it() {
+    let rig = timed(Store::open_in_memory().unwrap(), "2026-06-10T08:00+10:00");
+    let fake = Fake::start(BackendKind::OpenAi).await;
+    let fern = fern(&rig, &fake).await;
+    let moss = rig
+        .engine
+        .new_bot(NewBot {
+            handle: String::new(),
+            backend: fern.backend.clone(),
+            name: "Moss".into(),
+            model: Some("test-model".into()),
+            density: Density::Desk,
+            role: String::new(),
+            instructions: String::new(),
+            look: String::new(),
+            codex: None,
+            agent: None,
+            group: None,
+        })
+        .unwrap();
+    let id = rig.make(&fern.id, every(5), CatchUp::RunLate);
+    fake.answer("First.");
+    rig.set("2026-06-10T08:05+10:00");
+    rig.pass().await;
+    rig.wait_run(&id, RunState::Done).await;
+
+    let moved = draft(&moss.id, "Build check", every(5), CatchUp::RunLate);
+    let view = rig.engine.edit_schedule(&id, moved).unwrap();
+
+    assert_eq!(
+        (view.bot_name.as_str(), view.look.as_str()),
+        ("Moss", "Moss")
+    );
+    let row = view.row.unwrap();
+    assert_eq!((row.name, row.look), (fern.name, fern.look));
+}
+
+#[tokio::test]
 async fn deleting_a_bot_or_its_backend_removes_its_schedules() {
     let rig = timed(Store::open_in_memory().unwrap(), "2026-06-10T08:00+10:00");
     let fake = Fake::start(BackendKind::OpenAi).await;

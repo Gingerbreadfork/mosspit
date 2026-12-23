@@ -72,13 +72,15 @@ impl Engine {
                 let summary = summaries.get(&record.id).cloned().unwrap_or_default();
                 let bot = bots.get(&record.bot);
                 let row_of = |session: &SessionRecord| {
+                    // The bot that ran it, which the schedule may have changed since.
+                    let ran = session.bot.as_ref().and_then(|id| bots.get(id)).or(bot);
                     let (label, kind) = labels
                         .get(&session.backend)
                         .cloned()
                         .unwrap_or((String::new(), BackendKind::OpenAi));
                     run_row(
                         session,
-                        bot,
+                        ran,
                         &record.name,
                         label,
                         kind,
@@ -288,7 +290,11 @@ impl Engine {
     pub fn schedule_runs(&self, id: &ScheduleId) -> Result<ScheduleRunsView, EngineError> {
         let record = self.schedule_record(id)?;
         let store = &self.inner.store;
-        let bot = store.bot(&record.bot)?;
+        let bots: HashMap<BotId, BotRecord> = store
+            .bots()?
+            .into_iter()
+            .map(|bot| (bot.id.clone(), bot))
+            .collect();
         let labels = self.backend_labels()?;
         let mut runs = Vec::new();
         let mut usage = Vec::new();
@@ -302,6 +308,7 @@ impl Engine {
                 None => Vec::new(),
             };
             let row = session.as_ref().map(|session| {
+                let ran_by = session.bot.as_ref().and_then(|bot| bots.get(bot));
                 let (label, kind) = labels
                     .get(&session.backend)
                     .cloned()
@@ -309,7 +316,7 @@ impl Engine {
                 let live = lock(&self.inner.live);
                 run_row(
                     session,
-                    bot.as_ref(),
+                    ran_by.or_else(|| bots.get(&record.bot)),
                     &record.name,
                     label,
                     kind,
