@@ -47,7 +47,7 @@ import type {
 	TurnUsageView,
 	ViewUpdate
 } from './core/index';
-import { applyNumbered, applyReturned, applyWaiting, NO_LAST_TURN, type ThreadState } from './core/patches';
+import { applyNumbered, applyReturned, applyWaiting, NO_LAST_TURN, withReturned, type ThreadState } from './core/patches';
 import { toError } from './errors';
 import { refresh as refreshListing } from './hermes.svelte';
 import { runRows, systemHour12 } from './schedules';
@@ -587,11 +587,19 @@ export async function send(text: string) {
 	try {
 		await core.send(id, text);
 	} catch (error) {
-		const current = app.threads.get(id);
-		if (current && !current.draft) app.threads.change(id, { draft: before });
-		if (current && current.attachments.length === 0) app.threads.change(id, { attachments: attached });
+		unsend(id, before, attached);
 		if (selectedConversation() === id) app.lastError = toError(error).message;
 	}
+}
+
+/** Puts a message the core refused back in the composer, ahead of anything typed or attached since. */
+function unsend(id: SessionId, text: string, attached: readonly Attachment[]) {
+	const current = app.threads.get(id);
+	if (!current) return;
+	// The core still has the message's files in the draft, so each is shown again, once.
+	const since = current.attachments.filter((a) => !attached.some((b) => b.id === a.id));
+	app.threads.change(id, { attachments: [...attached, ...since] });
+	saveDraft(id, withReturned(current.draft, text.trim()));
 }
 
 /** Where files go when nothing is being edited: the selected conversation's draft. */
