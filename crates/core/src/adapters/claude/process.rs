@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use futures_util::FutureExt;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::process::Child;
@@ -16,6 +17,7 @@ use crate::adapters::codex::Access;
 use crate::adapters::http::{MAX_LINE_BYTES, lock, reply_too_large};
 use crate::adapters::local::transport::{Line, Lines, Pipes};
 use crate::backend::{BackendError, with_said};
+use crate::ids::{RequestId, TurnId};
 
 /// How long a process whose input was closed has to end by itself.
 const STOP_WAIT: Duration = Duration::from_millis(1500);
@@ -35,6 +37,8 @@ pub enum Inbound {
     Cancelled { id: String },
     /// Mosspit answered this request.
     Answered { id: String },
+    /// The person answered one question of a request whose other questions are still open.
+    QuestionAnswered { id: RequestId },
     /// The process is gone. `too_long` says Mosspit stopped it over a line past the limit.
     Closed { too_long: bool },
 }
@@ -60,6 +64,8 @@ pub struct Live {
     /// Messages sent into a turn that ended before reading them. Claude Code runs them next
     /// by itself, oldest first.
     pub carried: Vec<Sent>,
+    /// The turn that left the carried messages.
+    pub carried_from: Option<TurnId>,
     pub last_used: Instant,
 }
 
@@ -93,6 +99,7 @@ impl Process {
                 access: launch.access,
                 model: launch.model.clone(),
                 carried: Vec::new(),
+                carried_from: None,
                 last_used: Instant::now(),
             }),
             launch,
@@ -113,6 +120,7 @@ impl Process {
         process
     }
 
+    /// Whether the process has ended or is being ended.
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::SeqCst)
     }
@@ -186,33 +194,49 @@ impl Process {
             BackendError::Protocol(format!("a message couldn't be written: {error}"))
         })?;
         line.push(b'\n');
-        let mut writer = self.writer.lock().await;
-        let Some(writer) = writer.as_mut() else {
-            return Err(self.failure());
+        let write = async {
+            let mut writer = self.writer.lock().await;
+            let Some(writer) = writer.as_mut().filter(|_| !self.is_closed()) else {
+                return Err(self.failure());
+            };
+            // Given up halfway, it leaves half a line that nothing can follow.
+            let unfinished = Unfinished::new(self);
+            let written = async {
+                writer.write_all(&line).await?;
+                writer.flush().await
+            };
+            let written = written.await;
+            unfinished.done();
+            written.map_err(|_| BackendError::Dropped)
         };
-        let written = async {
-            writer.write_all(&line).await?;
-            writer.flush().await
-        };
-        written.await.map_err(|_| BackendError::Dropped)
+        tokio::time::timeout(self.call_timeout, write)
+            .await
+            .unwrap_or(Err(BackendError::TimedOut))
     }
 
     /// Sends what arrives to `sender` until the returned number is let go of. With `keep`,
-    /// what arrived while nobody listened is handed over first, else it is dropped.
-    pub fn route(&self, sender: mpsc::UnboundedSender<Inbound>, keep: bool) -> u64 {
+    /// what arrived while nobody listened is handed over first, else it is dropped. Also
+    /// returns the dropped requests, which Claude Code still waits on.
+    pub fn route(&self, sender: mpsc::UnboundedSender<Inbound>, keep: bool) -> (u64, Vec<String>) {
         let number = self.next_route.fetch_add(1, Ordering::Relaxed);
         let mut route = lock(&self.route);
         let held: Vec<Inbound> = lock(&self.backlog).drain(..).collect();
-        if keep {
-            for inbound in held {
-                let _ = sender.send(inbound);
+        let mut dropped = Vec::new();
+        for inbound in held {
+            match inbound {
+                inbound if keep => {
+                    let _ = sender.send(inbound);
+                }
+                Inbound::Ask { id, .. } => dropped.push(id),
+                Inbound::Cancelled { id } => dropped.retain(|asked| *asked != id),
+                _ => {}
             }
         }
         if self.is_closed() {
             let _ = sender.send(Inbound::Closed { too_long: false });
         }
         *route = Some((number, sender));
-        number
+        (number, dropped)
     }
 
     /// Stops routing, unless a newer listener took over.
@@ -288,10 +312,16 @@ impl Process {
     /// Stops the process. Closing its input lets it end by itself, and one that is still
     /// there after a moment is killed.
     pub async fn stop(&self) {
-        self.close_input().await;
-        let child = lock(&self.child).take();
-        if let Some(mut child) = child
-            && tokio::time::timeout(STOP_WAIT, child.wait()).await.is_err()
+        self.closed.store(true, Ordering::SeqCst);
+        let mut child = lock(&self.child).take();
+        let ended = async {
+            self.close_input().await;
+            if let Some(child) = &mut child {
+                let _ = child.wait().await;
+            }
+        };
+        if tokio::time::timeout(STOP_WAIT, ended).await.is_err()
+            && let Some(mut child) = child
         {
             let _ = child.start_kill();
         }
@@ -305,10 +335,18 @@ impl Process {
 
     /// Kills the process at once.
     pub async fn kill(&self) {
-        self.close_input().await;
+        self.end();
+        // A write that is still stuck holds the input.
+        let _ = tokio::time::timeout(STOP_WAIT, self.close_input()).await;
+    }
+
+    /// Kills the process without waiting for anything. A write under way keeps the input open.
+    fn end(&self) {
+        self.closed.store(true, Ordering::SeqCst);
         if let Some(mut child) = lock(&self.child).take() {
             let _ = child.start_kill();
         }
+        let _ = self.close_input().now_or_never();
     }
 
     fn failure(&self) -> BackendError {
@@ -425,6 +463,28 @@ impl Process {
     }
 }
 
+/// A step under way that a process can't go on without. Given up before it is done, it ends
+/// the process.
+pub struct Unfinished<'a>(Option<&'a Process>);
+
+impl<'a> Unfinished<'a> {
+    pub fn new(process: &'a Process) -> Self {
+        Self(Some(process))
+    }
+
+    pub fn done(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Unfinished<'_> {
+    fn drop(&mut self) {
+        if let Some(process) = self.0 {
+            process.end();
+        }
+    }
+}
+
 /// The answer that refuses a tool.
 pub fn deny(message: &str) -> Value {
     json!({ "behavior": "deny", "message": message })
@@ -476,6 +536,131 @@ pub fn is_uuid(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Stdio;
+
+    const SOON: Duration = Duration::from_secs(5);
+
+    struct Quiet;
+    impl Listener for Quiet {
+        fn rate_limits(&self, _: &Value) {}
+    }
+
+    /// A real program that runs on and never reads its input, with its process id.
+    fn unreading(call_timeout: Duration) -> (Arc<Process>, u32) {
+        let mut child = tokio::process::Command::new("sleep")
+            .arg("30")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let id = child.id().unwrap();
+        let pipes = Pipes {
+            reader: Box::new(child.stdout.take().unwrap()),
+            writer: Box::new(child.stdin.take().unwrap()),
+            child: Some(child),
+        };
+        let launch = Launch::probe(std::path::Path::new("/"));
+        let process = Process::start(pipes, launch, call_timeout, Arc::new(Quiet));
+        (process, id)
+    }
+
+    /// Starts writing a message larger than a pipe holds, as one with an image is.
+    async fn write_too_much(
+        process: &Arc<Process>,
+    ) -> tokio::task::JoinHandle<Result<(), BackendError>> {
+        let writing = process.clone();
+        let write = tokio::spawn(async move {
+            let content = json!("x".repeat(200_000));
+            writing.send_user(&new_uuid(), content).await
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!write.is_finished(), "the message fitted in the pipe");
+        write
+    }
+
+    /// Waits for the program itself to be gone.
+    async fn gone(id: u32) {
+        let running = || {
+            std::fs::read_to_string(format!("/proc/{id}/stat"))
+                .is_ok_and(|stat| !stat.contains(") Z "))
+        };
+        let started = Instant::now();
+        while running() {
+            assert!(started.elapsed() < SOON, "the program still runs");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_write_nothing_reads_is_given_up_and_ends_the_process() {
+        let (process, id) = unreading(Duration::from_millis(300));
+        let write = write_too_much(&process).await;
+        let written = tokio::time::timeout(SOON, write).await.unwrap().unwrap();
+        assert_eq!(written, Err(BackendError::TimedOut));
+        gone(id).await;
+    }
+
+    #[tokio::test]
+    async fn a_write_its_caller_gives_up_on_ends_the_process() {
+        let (process, id) = unreading(Duration::from_secs(60));
+        let write = write_too_much(&process).await;
+        write.abort();
+        gone(id).await;
+    }
+
+    #[tokio::test]
+    async fn nothing_is_written_after_half_a_line() {
+        let (ours, mut theirs) = tokio::io::duplex(1_000);
+        let (reader, writer) = tokio::io::split(ours);
+        let pipes = Pipes {
+            reader: Box::new(reader),
+            writer: Box::new(writer),
+            child: None,
+        };
+        let launch = Launch::probe(std::path::Path::new("/"));
+        let process = Process::start(pipes, launch, SOON, Arc::new(Quiet));
+        let write = write_too_much(&process).await;
+        write.abort();
+        assert!(write.await.is_err());
+        // It reads again, too late for the rest of the line.
+        let reading =
+            tokio::spawn(async move { tokio::io::copy(&mut theirs, &mut tokio::io::sink()).await });
+        let after = process.write(&json!({})).await;
+        assert_eq!(after, Err(BackendError::Dropped));
+        reading.abort();
+    }
+
+    #[tokio::test]
+    async fn a_process_counts_as_closed_from_the_start_of_its_stop() {
+        let (process, id) = unreading(Duration::from_secs(60));
+        let stopped = process.clone();
+        let stopping = tokio::spawn(async move { stopped.stop().await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(process.is_closed(), "a new turn would take it");
+        assert!(!stopping.is_finished());
+        stopping.await.unwrap();
+        gone(id).await;
+    }
+
+    #[tokio::test]
+    async fn stopping_and_killing_end_a_process_whose_write_is_stuck() {
+        for kill in [false, true] {
+            let (process, id) = unreading(Duration::from_secs(60));
+            let write = write_too_much(&process).await;
+            let end = async {
+                if kill {
+                    process.kill().await;
+                } else {
+                    process.stop().await;
+                }
+            };
+            tokio::time::timeout(SOON, end).await.expect("it returns");
+            let written = tokio::time::timeout(SOON, write).await.unwrap().unwrap();
+            assert_eq!(written, Err(BackendError::Dropped));
+            gone(id).await;
+        }
+    }
 
     #[test]
     fn new_uuids_are_uuids_and_differ() {

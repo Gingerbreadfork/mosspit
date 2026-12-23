@@ -10,6 +10,7 @@ use futures_util::StreamExt;
 use super::memory::{Launches, MemoryLauncher, Peer};
 use super::*;
 use crate::adapters::codex::{Access, CodexRun, UsageWindow};
+use crate::adapters::local::transport::Pipes;
 use crate::event::{BackendEvent, EndReason, RequestKind, Usage};
 use crate::ids::ToolCallId;
 
@@ -119,14 +120,22 @@ struct Rig {
 }
 
 fn rig() -> Rig {
+    rig_with(Duration::from_secs(2))
+}
+
+fn rig_with(call_timeout: Duration) -> Rig {
+    rig_kept_for(Duration::from_secs(60), call_timeout)
+}
+
+fn rig_kept_for(idle: Duration, call_timeout: Duration) -> Rig {
     let (launcher, launches) = MemoryLauncher::new();
     let changes = Arc::new(AtomicUsize::new(0));
     let counted = changes.clone();
     let own = tempfile::tempdir().unwrap();
     let backend = Arc::new(ClaudeBackend::new(ClaudeConfig {
         launcher: launcher.clone(),
-        call_timeout: Duration::from_secs(2),
-        idle: Duration::from_secs(60),
+        call_timeout,
+        idle,
         stop_wait: Duration::from_millis(300),
         folder: own.path().join("claude"),
         on_change: Arc::new(move || {
@@ -685,6 +694,158 @@ async fn a_second_message_reaches_the_bot_exactly_once_either_way() {
     );
 }
 
+#[tokio::test]
+async fn a_slow_start_holds_up_no_other_conversation_and_ends_when_mosspit_quits() {
+    let mut rig = rig_with(Duration::from_secs(60));
+    let (mut replay, mut turn) = turn_on(&mut rig, Access::Read).await;
+    replay.play(12..=23).await;
+    collect(&mut turn).await;
+    drop(turn);
+    let slow = submit(&rig, request(&rig, "Hi", Access::Read, true));
+    let mut starting = rig.launches.next().await;
+    assert_eq!(starting.recv().await["request"]["subtype"], "initialize");
+
+    let soon = Duration::from_secs(5);
+    let status = tokio::time::timeout(soon, rig.backend.status()).await;
+    assert!(status.expect("the account is known").unwrap().signed_in);
+    let mut next = request(&rig, "Hi again.", Access::Read, true);
+    next.session = Some(SessionId::new(SESSION));
+    let turn = tokio::time::timeout(soon, rig.backend.submit(next)).await;
+    drop(turn.expect("the other conversation goes on").unwrap());
+    assert_eq!(replay.peer.recv().await["type"], "user");
+    let let_go = tokio::time::timeout(soon, rig.backend.let_go(SESSION)).await;
+    assert!(let_go.is_ok());
+    assert!(replay.peer.closed().await);
+
+    let quit = tokio::time::timeout(soon, rig.backend.shutdown()).await;
+    assert!(quit.is_ok(), "quitting waits for no start");
+    assert!(starting.closed().await, "the starting process is ended");
+    starting.die();
+    assert!(slow.await.unwrap().is_err());
+}
+
+#[tokio::test]
+async fn letting_go_leaves_a_process_a_turn_is_starting_in() {
+    let mut rig = rig();
+    let (mut replay, mut turn) = turn_on(&mut rig, Access::Read).await;
+    replay.play(12..=23).await;
+    collect(&mut turn).await;
+    drop(turn);
+    let mut next = request(&rig, "Hi again.", Access::Change, true);
+    next.session = Some(SessionId::new(SESSION));
+    let pending = submit(&rig, next);
+    let asked = replay.peer.recv().await;
+    assert_eq!(asked["request"]["subtype"], "set_permission_mode");
+    rig.backend.let_go(SESSION).await;
+    replay
+        .peer
+        .send(
+            json!({ "type": "control_response", "response": { "subtype": "success",
+            "request_id": asked["request_id"], "response": {} } }),
+        )
+        .await;
+    assert_eq!(replay.peer.recv().await["type"], "user");
+    pending.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn letting_go_ends_a_process_that_runs_a_message_left_queued() {
+    let dir = tempfile::tempdir().unwrap();
+    let rig = rig();
+    let program = unreading_program(dir.path());
+    let backend = ClaudeBackend::new(ClaudeConfig {
+        launcher: Arc::new(ProcessLauncher::new(&program)),
+        call_timeout: Duration::from_secs(60),
+        idle: Duration::from_secs(60),
+        stop_wait: Duration::from_millis(300),
+        folder: dir.path().join("status"),
+        on_change: Arc::new(|| {}),
+    });
+    let mut first = request(&rig, "Hi", Access::Read, true);
+    first.model = None;
+    drop(backend.submit(first).await.unwrap());
+    let process = lock(&backend.processes).kept[SESSION].clone();
+    lock(&process.live).carried = vec![Sent {
+        uuid: new_uuid(),
+        text: "And wave.".into(),
+    }];
+    let started = std::time::Instant::now();
+    backend.let_go(SESSION).await;
+    assert!(started.elapsed() < Duration::from_secs(1), "it ran on");
+}
+
+#[tokio::test]
+async fn two_turns_at_once_for_one_conversation_start_one_process() {
+    let mut rig = rig();
+    let (mut replay, mut turn) = turn_on(&mut rig, Access::Read).await;
+    replay.play(12..=23).await;
+    collect(&mut turn).await;
+    drop(turn);
+    rig.backend.shutdown().await;
+    let resume = |text: &str| {
+        let mut next = request(&rig, text, Access::Read, true);
+        next.session = Some(SessionId::new(SESSION));
+        submit(&rig, next)
+    };
+    let (one, two) = (resume("One."), resume("Two."));
+    let peer = rig.launches.next().await;
+    let mut resumed = Replay::new(peer, FIRST, rig.folder.path());
+    resumed.initialize().await;
+    resumed.peer.recv().await;
+    let turns = [one.await.unwrap(), two.await.unwrap()];
+    let busy = BackendError::InvalidRequest(BUSY.to_owned());
+    let refused = |turn: &&Result<Turn, BackendError>| turn.as_ref().err() == Some(&busy);
+    assert_eq!(turns.iter().filter(refused).count(), 1);
+    assert_eq!(turns.iter().filter(|turn| turn.is_ok()).count(), 1);
+    assert!(!rig.launches.any());
+}
+
+/// A launcher that takes until `go` to start a process.
+struct Slow {
+    launcher: Arc<MemoryLauncher>,
+    launching: tokio::sync::Notify,
+    go: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl Launcher for Slow {
+    fn found(&self) -> bool {
+        true
+    }
+
+    async fn launch(&self, launch: &Launch) -> Result<Pipes, BackendError> {
+        self.launching.notify_one();
+        self.go.notified().await;
+        self.launcher.launch(launch).await
+    }
+}
+
+#[tokio::test]
+async fn a_process_launched_as_mosspit_quits_is_ended() {
+    let (launcher, mut launches) = MemoryLauncher::new();
+    let slow = Arc::new(Slow {
+        launcher,
+        launching: tokio::sync::Notify::new(),
+        go: tokio::sync::Notify::new(),
+    });
+    let own = tempfile::tempdir().unwrap();
+    let backend = Arc::new(ClaudeBackend::new(ClaudeConfig {
+        launcher: slow.clone(),
+        call_timeout: Duration::from_secs(2),
+        idle: Duration::from_secs(60),
+        stop_wait: Duration::from_millis(300),
+        folder: own.path().to_path_buf(),
+        on_change: Arc::new(|| {}),
+    }));
+    let asking = backend.clone();
+    let status = tokio::spawn(async move { asking.status().await });
+    slow.launching.notified().await;
+    backend.shutdown().await;
+    slow.go.notify_one();
+    assert!(launches.next().await.closed().await);
+    assert!(status.await.unwrap().is_err());
+}
+
 /// Plays the second recording up to Claude Code starting, by itself, the message it was sent
 /// while it wrote the reply. Returns the replay and the message.
 async fn carried(rig: &mut Rig) -> (Replay, &'static str) {
@@ -765,6 +926,196 @@ async fn a_turn_that_is_not_the_carried_message_is_written_whole() {
         written["message"]["content"],
         json!([{ "type": "text", "text": "Something else." }])
     );
+}
+
+#[tokio::test]
+async fn what_a_carried_run_asked_is_refused_when_another_turn_starts() {
+    let mut rig = rig();
+    let (mut replay, _) = carried(&mut rig).await;
+    let ask = json!({ "command": "ls" });
+    for id in ["r1", "r2"] {
+        replay
+            .peer
+            .send(can_use_tool(id, "Bash", ask.clone(), json!([])))
+            .await;
+    }
+    replay
+        .peer
+        .send(json!({ "type": "control_cancel_request", "request_id": "r2" }))
+        .await;
+    // Refused by itself, which shows that everything before it was taken in.
+    replay
+        .peer
+        .send(json!({ "type": "control_request", "request_id": "h1",
+            "request": { "subtype": "hook_callback", "callback_id": "x" } }))
+        .await;
+    assert_eq!(replay.peer.recv().await["response"]["request_id"], "h1");
+    let mut other = request(&rig, "Something else.", Access::Read, false);
+    other.session = Some(SessionId::new(SESSION_2));
+    rig.backend.submit(other).await.unwrap();
+    assert_eq!(
+        replay.peer.recv().await,
+        json!({ "type": "control_response", "response": { "subtype": "success",
+            "request_id": "r1", "response": { "behavior": "deny", "message": process::NOBODY } } })
+    );
+    let written = replay.peer.recv().await;
+    assert_eq!(written["message"]["content"][0]["text"], "Something else.");
+}
+
+/// Answers Mosspit's interrupt as recorded, then ends the run of the message with `uuid`.
+pub(crate) async fn interrupted(peer: &mut Peer, uuid: &str) {
+    let written = peer.recv().await;
+    assert_eq!(written["request"], json!({ "subtype": "interrupt" }));
+    let mut answer: Value = serde_json::from_str(&line_of(FIRST, 236)[2..]).unwrap();
+    answer["response"]["request_id"] = written["request_id"].clone();
+    peer.send(answer).await;
+    let mut result: Value = serde_json::from_str(&line_of(FIRST, 242)[2..]).unwrap();
+    result["user_message_uuid"] = json!(uuid);
+    result["user_message_uuids"] = json!([uuid]);
+    peer.send(result).await;
+}
+
+fn settled(unread: &str) -> BackendEvent {
+    BackendEvent::Settled {
+        output: None,
+        unread: Some(unread.to_owned()),
+    }
+}
+
+#[tokio::test]
+async fn a_message_still_queued_when_the_person_stops_never_runs() {
+    let mut rig = rig();
+    let (mut replay, mut turn) = turn_on(&mut rig, Access::Read).await;
+    rig.backend.steer(&turn.id, "And wave.").await.unwrap();
+    replay.peer.recv().await;
+    let backend = rig.backend.clone();
+    let id = turn.id.clone();
+    let stopping = tokio::spawn(async move { backend.stop(&id).await });
+    interrupted(&mut replay.peer, turn.id.as_str()).await;
+    assert_eq!(stopping.await.unwrap(), Ok(StopOutcome::Requested));
+    let events = collect(&mut turn).await;
+    assert_eq!(events.first(), Some(&settled("And wave.")));
+    assert_eq!(events.last(), Some(&ended(EndReason::Stopped)));
+    drop(turn);
+    assert!(replay.peer.closed().await, "the process is ended");
+
+    // The session is carried on in a new process, with the message written again.
+    let mut again = request(&rig, "And wave.", Access::Read, true);
+    again.session = Some(SessionId::new(SESSION));
+    let pending = submit(&rig, again);
+    let peer = rig.launches.next().await;
+    assert_eq!(peer.launch.resume.as_deref(), Some(SESSION));
+    let mut resumed = Replay::new(peer, FIRST, rig.folder.path());
+    resumed.initialize().await;
+    let message = resumed.peer.recv().await;
+    assert_eq!(message["message"]["content"][0]["text"], "And wave.");
+    pending.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_message_still_queued_never_runs_when_the_turn_finishes_despite_the_stop() {
+    let mut rig = rig();
+    let (mut replay, mut turn) = turn_on(&mut rig, Access::Read).await;
+    rig.backend.steer(&turn.id, "And wave.").await.unwrap();
+    replay.peer.recv().await;
+    let backend = rig.backend.clone();
+    let id = turn.id.clone();
+    tokio::spawn(async move { backend.stop(&id).await });
+    let interrupt = replay.peer.recv().await;
+    assert_eq!(interrupt["request"], json!({ "subtype": "interrupt" }));
+    replay.play(12..=23).await;
+    let events = collect(&mut turn).await;
+    assert!(events.iter().any(|event| matches!(
+        event,
+        BackendEvent::Settled { unread: Some(unread), .. } if unread == "And wave."
+    )));
+    assert!(replay.peer.closed().await, "the process is ended");
+}
+
+#[tokio::test]
+async fn a_message_still_queued_when_a_turn_fails_never_runs() {
+    let mut rig = rig();
+    let (mut replay, mut turn) = turn_on(&mut rig, Access::Read).await;
+    rig.backend.steer(&turn.id, "And wave.").await.unwrap();
+    replay.peer.recv().await;
+    replay
+        .peer
+        .send(
+            json!({ "type": "result", "subtype": "success", "is_error": true,
+            "api_error_status": 529, "result": "Overloaded",
+            "user_message_uuids": [turn.id], "session_id": SESSION }),
+        )
+        .await;
+    let events = collect(&mut turn).await;
+    assert_eq!(events.first(), Some(&settled("And wave.")));
+    assert!(matches!(events.last(), Some(BackendEvent::Error { .. })));
+    assert!(replay.peer.closed().await, "the process is ended");
+}
+
+/// The engine takes a turn that ends without a reply as failed.
+#[tokio::test]
+async fn a_message_still_queued_when_a_turn_ends_without_a_reply_never_runs() {
+    let mut rig = rig();
+    let (mut replay, mut turn) = turn_on(&mut rig, Access::Read).await;
+    rig.backend.steer(&turn.id, "And wave.").await.unwrap();
+    replay.peer.recv().await;
+    replay.play(23..=23).await;
+    let events = collect(&mut turn).await;
+    assert_eq!(events.first(), Some(&settled("And wave.")));
+    assert_eq!(events.last(), Some(&ended(EndReason::Completed)));
+    assert!(replay.peer.closed().await, "the process is ended");
+}
+
+/// The first of the turn's messages is cut short by the stop, or finishes just ahead of it.
+#[tokio::test]
+async fn stopping_a_turn_of_several_messages_ends_those_still_to_run() {
+    for finishes in [false, true] {
+        let mut rig = rig();
+        let (mut replay, late) = carried(&mut rig).await;
+        let both = format!("{late}\n\nThen say thanks.");
+        let mut both = request(&rig, &both, Access::Read, false);
+        both.session = Some(SessionId::new(SESSION_2));
+        let mut turn = rig.backend.submit(both).await.unwrap();
+        replay.peer.recv().await;
+        let backend = rig.backend.clone();
+        let id = turn.id.clone();
+        tokio::spawn(async move { backend.stop(&id).await });
+        if finishes {
+            let interrupt = replay.peer.recv().await;
+            assert_eq!(interrupt["request"], json!({ "subtype": "interrupt" }));
+            replay.play(186..=194).await;
+        } else {
+            interrupted(&mut replay.peer, turn.id.as_str()).await;
+        }
+        let events = collect(&mut turn).await;
+        assert_eq!(events.last(), Some(&ended(EndReason::Stopped)));
+        assert!(replay.peer.closed().await, "the process is ended");
+    }
+}
+
+/// The turn ends as the person stops it, so the stop comes for a turn that is over.
+#[tokio::test]
+async fn a_stop_that_comes_just_after_the_end_ends_what_the_turn_left_queued() {
+    let mut rig = rig();
+    let (mut replay, mut turn) = turn_on(&mut rig, Access::Read).await;
+    rig.backend.steer(&turn.id, "And wave.").await.unwrap();
+    replay.peer.recv().await;
+    replay.play(12..=23).await;
+    collect(&mut turn).await;
+    let stopped = rig.backend.stop(&turn.id).await;
+    assert_eq!(stopped, Err(BackendError::UnknownTurn));
+    assert!(replay.peer.closed().await, "the process is ended");
+}
+
+#[tokio::test]
+async fn a_message_claude_code_died_before_reading_is_said_to_be_unread() {
+    let mut rig = rig();
+    let (mut replay, mut turn) = turn_on(&mut rig, Access::Read).await;
+    rig.backend.steer(&turn.id, "And wave.").await.unwrap();
+    replay.peer.recv().await;
+    replay.peer.die();
+    let events = collect(&mut turn).await;
+    assert_eq!(events.first(), Some(&settled("And wave.")));
 }
 
 #[test]
@@ -914,6 +1265,11 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
         )
         .await
         .unwrap();
+    let closed = |id: &str| BackendEvent::RequestClosed {
+        id: RequestId::new(id),
+        outcome: RequestOutcome::Answered,
+    };
+    assert_eq!(take(&mut turn, 1).await, [closed("claude-q1-0")]);
     assert!(
         replay.peer.quiet().await,
         "the answer waits for the other question"
@@ -935,14 +1291,46 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
         json!({ "type": "control_response", "response": { "subtype": "success",
             "request_id": "q1", "response": { "behavior": "allow", "updatedInput": answered } } })
     );
-    let closed = take(&mut turn, 2).await;
-    assert!(closed.iter().all(|event| matches!(
-        event,
-        BackendEvent::RequestClosed {
-            outcome: RequestOutcome::Answered,
-            ..
+    assert_eq!(take(&mut turn, 1).await, [closed("claude-q1-1")]);
+}
+
+#[tokio::test]
+async fn an_answer_that_never_reaches_claude_code_is_not_said_to_be_answered() {
+    let mut rig = rig();
+    let (mut replay, mut turn) = turn_on(&mut rig, Access::Read).await;
+    let input = json!({ "questions": [{ "question": "One?" }, { "question": "Two?" }] });
+    replay
+        .peer
+        .send(can_use_tool("q1", "AskUserQuestion", input, json!([])))
+        .await;
+    take(&mut turn, 2).await;
+    replay.peer.die();
+    let answer = |id: &'static str| {
+        let backend = rig.backend.clone();
+        let turn = turn.id.clone();
+        async move {
+            let value = "Yes".to_owned();
+            backend
+                .answer(&turn, &RequestId::new(id), Answer::Text { value })
+                .await
         }
-    )));
+    };
+    assert_eq!(answer("claude-q1-0").await, Ok(()));
+    // Only the question whose answer was lost can be answered again.
+    for _ in 0..2 {
+        assert_eq!(answer("claude-q1-1").await, Err(BackendError::Dropped));
+    }
+    let closed = BackendError::InvalidRequest("That request is no longer open.".into());
+    assert_eq!(answer("claude-q1-0").await, Err(closed));
+    let events = collect(&mut turn).await;
+    assert!(
+        !events.iter().any(|event| matches!(
+            event,
+            BackendEvent::RequestClosed { id, outcome: RequestOutcome::Answered }
+                if id.as_str() == "claude-q1-1"
+        )),
+        "{events:?}"
+    );
 }
 
 #[tokio::test]
@@ -991,6 +1379,90 @@ async fn stopping_refuses_what_waits_then_interrupts_and_ends_a_turn_that_hangs(
             ended(EndReason::Stopped),
         ]
     );
+}
+
+/// Writes a program for a test to start. Another process writes it, since Linux won't run a
+/// file that a child of some other test still holds open for writing.
+fn write_program(program: &Path, script: &str) {
+    let source = program.with_extension("sh");
+    std::fs::write(&source, script).unwrap();
+    let installed = std::process::Command::new("install")
+        .args(["-m", "755"])
+        .args([source.as_path(), program])
+        .status();
+    assert!(installed.unwrap().success());
+}
+
+/// Writes a stand-in for Claude Code that takes one message, asks about it and then never
+/// reads again.
+fn unreading_program(dir: &Path) -> String {
+    let program = dir.join("claude");
+    let quoted = |text: &str| text.replace('\'', "'\\''");
+    let said = json!({ "type": "system", "subtype": "status", "session_id": SESSION });
+    let ask = can_use_tool("r1", "Bash", json!({ "command": "ls" }), json!([]));
+    let script = format!(
+        "#!/bin/sh\nread line\nprintf '%s\\n' '{}'\nread line || exit 0\nprintf '%s\\n' '{}' '{}'\nexec sleep 30\n",
+        quoted(&line_of(FIRST, 5)[2..]),
+        quoted(&said.to_string()),
+        quoted(&ask.to_string()),
+    );
+    write_program(&program, &script);
+    program.display().to_string()
+}
+
+/// A turn on that program, up to what it asks.
+async fn unreading_turn() -> (Arc<ClaudeBackend>, Turn, [tempfile::TempDir; 2]) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let backend = Arc::new(ClaudeBackend::new(ClaudeConfig {
+        launcher: Arc::new(ProcessLauncher::new(&unreading_program(dir.path()))),
+        call_timeout: Duration::from_secs(60),
+        idle: Duration::from_secs(60),
+        stop_wait: Duration::from_millis(300),
+        folder: dir.path().join("status"),
+        on_change: Arc::new(|| {}),
+    }));
+    let mut first = TurnRequest::new("Hi");
+    first.codex = Some(CodexRun {
+        folder: folder.path().to_path_buf(),
+        access: Access::Read,
+        effort: None,
+        keep: true,
+    });
+    let mut turn = backend.submit(first).await.unwrap();
+    let opened = take(&mut turn, 1).await;
+    assert!(matches!(opened[0], BackendEvent::RequestOpened { .. }));
+    (backend, turn, [dir, folder])
+}
+
+#[tokio::test]
+async fn stopping_ends_a_turn_whose_process_no_longer_reads() {
+    let (backend, mut turn, _dirs) = unreading_turn().await;
+    let sending = backend.clone();
+    let id = turn.id.clone();
+    let sent = tokio::spawn(async move { sending.steer(&id, &"x".repeat(200_000)).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!sent.is_finished(), "the message fitted in the pipe");
+    let stopping = tokio::time::timeout(Duration::from_secs(5), backend.stop(&turn.id));
+    stopping.await.expect("the stop returns").ok();
+    let events = collect(&mut turn).await;
+    assert_eq!(events.last(), Some(&ended(EndReason::Stopped)));
+}
+
+/// The engine gives up on a message Claude Code never takes in, halfway through writing it.
+#[tokio::test]
+async fn a_message_given_up_halfway_ends_the_turn_and_is_said_to_be_unread() {
+    let (backend, mut turn, _dirs) = unreading_turn().await;
+    let sending = backend.clone();
+    let id = turn.id.clone();
+    let big = "x".repeat(200_000);
+    let text = big.clone();
+    let sent = tokio::spawn(async move { sending.steer(&id, &text).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    sent.abort();
+    let events = collect(&mut turn).await;
+    assert_eq!(events.first(), Some(&settled(&big)));
+    assert!(matches!(events.last(), Some(BackendEvent::Error { .. })));
 }
 
 #[tokio::test]
@@ -1157,6 +1629,40 @@ async fn an_interview_reads_only_and_refuses_what_it_is_asked() {
     );
 }
 
+/// An interview given up while Claude Code still starts, and one given up once its message was
+/// written.
+#[tokio::test]
+async fn an_interview_given_up_before_its_turn_begins_leaves_no_process() {
+    for written in [false, true] {
+        let mut rig = rig_with(Duration::from_secs(60));
+        let asked = request(&rig, "Hi", Access::Read, false);
+        let backend = rig.backend.clone();
+        let interview = tokio::spawn(async move { backend.submit_with(asked, true).await });
+        probe(&mut rig).await;
+        let peer = rig.launches.next().await;
+        let mut replay = Replay::new(peer, FIRST, rig.folder.path());
+        if written {
+            replay.initialize().await;
+            assert_eq!(replay.peer.recv().await["type"], "user");
+        } else {
+            let first = replay.peer.recv().await;
+            assert_eq!(first["request"]["subtype"], "initialize");
+        }
+        interview.abort();
+        assert!(replay.peer.closed().await, "the process still runs");
+    }
+}
+
+#[tokio::test]
+async fn a_process_that_never_finishes_starting_is_stopped_once_idle() {
+    let mut rig = rig_kept_for(Duration::from_millis(200), Duration::from_secs(60));
+    let backend = rig.backend.clone();
+    let _status = tokio::spawn(async move { backend.status().await });
+    let mut peer = rig.launches.next().await;
+    assert_eq!(peer.recv().await["request"]["subtype"], "initialize");
+    assert!(peer.closed().await, "the process still runs");
+}
+
 #[tokio::test]
 async fn a_signed_out_result_says_so_and_marks_the_account() {
     let mut rig = rig();
@@ -1179,6 +1685,52 @@ async fn a_signed_out_result_says_so_and_marks_the_account() {
         })
     );
     assert!(!rig.backend.known().signed_in);
+    drop(turn);
+
+    assert!(replay.peer.closed().await, "the process is ended");
+
+    // The person signs in from a terminal and sends the message again.
+    let mut again = request(&rig, "Say hello in five words.", Access::Read, true);
+    again.session = Some(SessionId::new(SESSION));
+    let pending = submit(&rig, again);
+    probe(&mut rig).await;
+    let peer = rig.launches.next().await;
+    assert_eq!(peer.launch.resume.as_deref(), Some(SESSION));
+    let mut resumed = Replay::new(peer, FIRST, rig.folder.path());
+    resumed.initialize().await;
+    assert_eq!(resumed.peer.recv().await["type"], "user");
+    pending.await.unwrap().unwrap();
+    assert!(rig.backend.known().signed_in);
+}
+
+/// Nothing could carry a trial on in a new process, so it goes on in the one it has.
+#[tokio::test]
+async fn a_signed_out_trial_keeps_its_process() {
+    let mut rig = rig();
+    let trial = request(&rig, "Say hello in five words.", Access::Read, false);
+    let pending = submit(&rig, trial);
+    probe(&mut rig).await;
+    let peer = rig.launches.next().await;
+    let mut replay = Replay::new(peer, FIRST, rig.folder.path());
+    replay.play(2..=6).await;
+    let mut turn = pending.await.unwrap().unwrap();
+    replay.play(7..=11).await;
+    replay
+        .peer
+        .send(
+            json!({ "type": "result", "subtype": "success", "is_error": true,
+            "result": "Not logged in · Please run /login", "user_message_uuids": [turn.id],
+            "session_id": SESSION }),
+        )
+        .await;
+    collect(&mut turn).await;
+    drop(turn);
+    let mut again = request(&rig, "Say hello in five words.", Access::Read, false);
+    again.session = Some(SessionId::new(SESSION));
+    let pending = submit(&rig, again);
+    probe(&mut rig).await;
+    assert_eq!(replay.peer.recv().await["type"], "user");
+    pending.await.unwrap().unwrap();
 }
 
 #[tokio::test]
@@ -1220,7 +1772,6 @@ async fn an_idle_process_is_stopped_by_closing_its_input() {
 /// variables, and passes everything else through.
 #[tokio::test]
 async fn the_process_launcher_starts_a_program_with_the_fixed_arguments() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let folder = tempfile::tempdir().unwrap();
     let seen = dir.path().join("seen");
@@ -1230,8 +1781,7 @@ async fn the_process_launcher_starts_a_program_with_the_fixed_arguments() {
         "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{seen}.args'\npwd > '{seen}.pwd'\nenv > '{seen}.env'\nread line\nprintf '%s\\n' '{answer}'\nread line\n",
         seen = seen.display()
     );
-    std::fs::write(&program, script).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&program, &script);
     let launcher = ProcessLauncher::new(program.to_str().unwrap());
     assert!(launcher.found());
     let launch = Launch {

@@ -76,6 +76,8 @@ pub struct OpenRequest {
     pub asked: Asked,
     /// What this client answered.
     pub answered: Option<RequestOutcome>,
+    /// Whether the conversation was told it closed.
+    pub closed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -184,6 +186,10 @@ pub struct Mapper {
     pub signed_out: bool,
     /// Lines Mosspit must write before going on.
     pub writes: VecDeque<(String, Value)>,
+    /// Whether anything came of the turn. The engine takes one that ends with nothing as failed.
+    replied: bool,
+    /// Whether Claude Code still holds messages it would run with no turn to follow them.
+    pub leftover: bool,
     pub out: VecDeque<Result<Envelope, BackendError>>,
     pub done: bool,
 }
@@ -219,6 +225,8 @@ impl Mapper {
             cost_usd: 0.0,
             signed_out: false,
             writes: VecDeque::new(),
+            replied: false,
+            leftover: false,
             out: VecDeque::new(),
             done: false,
         }
@@ -233,8 +241,10 @@ impl Mapper {
             Inbound::Ask { id, request } => self.ask(id, &request),
             Inbound::Cancelled { id } => self.close(&id, true),
             Inbound::Answered { id } => self.close(&id, false),
+            Inbound::QuestionAnswered { id } => self.close_question(&id),
             Inbound::Closed { too_long } => {
                 let stopping = self.with_state(|state| state.stopping).unwrap_or(false);
+                self.settle(false);
                 if stopping {
                     self.emit(BackendEvent::TurnEnded {
                         reason: EndReason::Stopped,
@@ -550,6 +560,7 @@ impl Mapper {
                 control,
                 asked,
                 answered: None,
+                closed: false,
             });
         });
         self.after.clear();
@@ -576,13 +587,31 @@ impl Mapper {
                 closed
             })
             .unwrap_or_default();
-        for request in closed {
+        for request in closed.into_iter().filter(|request| !request.closed) {
             let outcome = match request.answered {
                 Some(outcome) if !cancelled => outcome,
                 _ => RequestOutcome::Withdrawn,
             };
             self.emit(BackendEvent::RequestClosed {
                 id: request.id,
+                outcome,
+            });
+        }
+    }
+
+    /// Closes one answered question while others of its request are still open.
+    fn close_question(&mut self, id: &RequestId) {
+        let outcome = self.with_state(|state| {
+            let request = state
+                .requests
+                .iter_mut()
+                .find(|request| request.id == *id && !request.closed)?;
+            request.closed = true;
+            request.answered
+        });
+        if let Some(outcome) = outcome.flatten() {
+            self.emit(BackendEvent::RequestClosed {
+                id: id.clone(),
                 outcome,
             });
         }
@@ -608,17 +637,20 @@ impl Mapper {
             self.awaiting.remove(uuid);
         }
         self.add_usage(line);
-        if !self.awaiting.is_empty() {
-            // Claude Code ran one of several opening messages; the next follows on its own.
-            self.last = Last::Other;
-            return;
-        }
         let stopping = self.with_state(|state| state.stopping).unwrap_or(false);
+        if !self.awaiting.is_empty() {
+            if !stopping {
+                // Claude Code ran one of several opening messages; the next follows on its own.
+                self.last = Last::Other;
+                return;
+            }
+            self.leftover = true;
+        }
         let subtype = text_of(line, "subtype");
         let is_error = line.get("is_error").and_then(Value::as_bool) == Some(true);
         let aborted = text_of(line, "terminal_reason").starts_with("aborted");
         let said = text_of(line, "result");
-        let outcome = if (aborted || stopping) && subtype != "success" {
+        let outcome = if self.leftover || (aborted || stopping) && subtype != "success" {
             Ok(EndReason::Stopped)
         } else if !is_error && subtype == "success" {
             if text_of(line, "stop_reason") == "max_tokens" {
@@ -629,7 +661,7 @@ impl Mapper {
         } else {
             Err(self.failure_text(line, &said))
         };
-        self.settle(matches!(outcome, Ok(EndReason::Completed)));
+        self.settle(matches!(outcome, Ok(EndReason::Completed)) && self.replied);
         if let Some(usage) = self.usage.take() {
             self.emit(BackendEvent::Usage(usage));
         }
@@ -728,13 +760,15 @@ impl Mapper {
         costs.push_back((self.turn.clone(), cost));
     }
 
-    /// Says what became of the messages sent into the run, ahead of its last events. Those
-    /// it never read are carried: Claude Code runs them next by itself.
+    /// Says what became of the messages sent into the run, ahead of its last events. After a
+    /// normal end those it never read are carried: Claude Code runs them next by itself, and
+    /// the next turn follows. No turn follows any other end, so there they must not run.
     fn settle(&mut self, completed: bool) {
-        let Some((read, unread, process)) = self.with_state(|state| {
+        let Some((read, unread, stopping, process)) = self.with_state(|state| {
             (
                 std::mem::take(&mut state.read),
                 std::mem::take(&mut state.steered),
+                state.stopping,
                 state.process.clone(),
             )
         }) else {
@@ -751,7 +785,13 @@ impl Mapper {
                 .collect::<Vec<_>>()
                 .join("\n")
         });
-        lock(&process.live).carried = unread;
+        if completed && !stopping {
+            let mut live = lock(&process.live);
+            live.carried = unread;
+            live.carried_from = Some(self.turn.clone());
+        } else if !unread.is_empty() {
+            self.leftover = true;
+        }
         self.emit(BackendEvent::Settled {
             output,
             unread: joined,
@@ -821,6 +861,12 @@ impl Mapper {
     }
 
     fn emit(&mut self, event: BackendEvent) {
+        self.replied |= matches!(
+            event,
+            BackendEvent::Text { .. }
+                | BackendEvent::ToolStarted { .. }
+                | BackendEvent::RequestOpened { .. }
+        );
         self.out.push_back(Ok(Envelope::new(event)));
     }
 

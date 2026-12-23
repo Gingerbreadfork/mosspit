@@ -3691,6 +3691,12 @@ impl Engine {
             Ok(_) => {}
             // Other bots' messages stay waiting for the end of the next turn.
             Err(_) => {
+                // Claude Code may already run what goes back, so its process is let go.
+                if let Ok(record) = self.session_record(session)
+                    && let Some(remote) = record.remote_id
+                {
+                    self.let_go(&record.backend, remote);
+                }
                 let mut live = lock(&self.inner.live);
                 let Some(state) = live.get_mut(session) else {
                     return;

@@ -156,7 +156,7 @@ impl Engine {
     }
 
     /// Stops a process Claude Code kept running only for a conversation that has moved away.
-    fn let_go(&self, backend: &BackendId, remote: String) {
+    pub(super) fn let_go(&self, backend: &BackendId, remote: String) {
         let Some(claude) = lock(&self.inner.claude).get(backend).cloned() else {
             return;
         };

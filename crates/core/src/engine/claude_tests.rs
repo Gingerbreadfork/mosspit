@@ -10,7 +10,9 @@ use super::tests::Collector;
 use super::*;
 use crate::adapters::claude::Launcher;
 use crate::adapters::claude::memory::{Launches, MemoryLauncher, Peer};
-use crate::adapters::claude::tests::{FIRST, Replay, SECOND, SESSION, can_use_tool, line_of};
+use crate::adapters::claude::tests::{
+    FIRST, Replay, SECOND, SESSION, can_use_tool, interrupted, line_of,
+};
 use crate::adapters::codex::Access;
 use crate::cost::{Billing, Micros};
 use crate::keys::MemoryKeys;
@@ -424,6 +426,137 @@ async fn a_message_sent_while_it_works_reaches_the_bot_exactly_once_either_way()
         "{texts:?}"
     );
     assert_eq!(texts[at + 1..], ["Bot: walnut", "usage"]);
+}
+
+/// Once stopped, a message Claude Code hadn't read goes back to the composer, and nothing
+/// runs it.
+#[tokio::test]
+async fn a_message_waiting_when_the_person_stops_goes_back_and_never_runs() {
+    let mut rig = rig();
+    let backend = rig.backend(subscription()).await;
+    let bot = rig.bot(&backend);
+    let session = bot.conversation.clone();
+    rig.engine
+        .send(&session, "Say hello in five words.")
+        .await
+        .unwrap();
+    let mut replay = rig.process(FIRST).await;
+    replay.play(2..=11).await;
+    rig.wait_for(&session, RunState::Thinking).await;
+    rig.engine.send(&session, "And wave.").await.unwrap();
+    assert_eq!(replay.peer.recv().await["type"], "user");
+    let engine = rig.engine.clone();
+    let stopped = session.clone();
+    let stopping = tokio::spawn(async move { engine.stop(&stopped).await });
+    let uuid = replay.uuid("d80c592b-46d1-4017-867c-0475a1bb762f");
+    interrupted(&mut replay.peer, &uuid).await;
+    stopping.await.unwrap().unwrap();
+    rig.wait_for(&session, RunState::Idle).await;
+    assert_eq!(rig.engine.open(&session).unwrap().draft, "And wave.");
+    assert!(replay.peer.closed().await, "the process is ended");
+
+    rig.engine.send(&session, "And wave.").await.unwrap();
+    let mut next = rig.process(FIRST).await;
+    assert_eq!(next.peer.launch.resume.as_deref(), Some(SESSION));
+    next.initialize().await;
+    let message = next.peer.recv().await;
+    assert_eq!(message["message"]["content"][0]["text"], "And wave.");
+}
+
+/// The bot's folder is gone when the turn ends, so the message can't start the next one.
+#[tokio::test]
+async fn a_message_that_cannot_start_the_next_turn_goes_back_and_never_runs() {
+    let mut rig = rig();
+    let backend = rig.backend(subscription()).await;
+    let bot = rig.bot(&backend);
+    let session = bot.conversation.clone();
+    rig.engine
+        .send(&session, "Say hello in five words.")
+        .await
+        .unwrap();
+    let mut replay = rig.process(FIRST).await;
+    replay.play(2..=11).await;
+    rig.wait_for(&session, RunState::Thinking).await;
+    rig.engine.send(&session, "And wave.").await.unwrap();
+    assert_eq!(replay.peer.recv().await["type"], "user");
+    std::fs::remove_dir(rig.work.path()).unwrap();
+    replay.play(12..=23).await;
+    assert!(replay.peer.closed().await, "the process is ended");
+    rig.wait_for(&session, RunState::Done).await;
+    assert_eq!(rig.engine.open(&session).unwrap().draft, "And wave.");
+}
+
+#[tokio::test]
+async fn a_message_waiting_when_a_turn_ends_without_a_reply_goes_back_and_never_runs() {
+    let mut rig = rig();
+    let backend = rig.backend(subscription()).await;
+    let bot = rig.bot(&backend);
+    let session = bot.conversation.clone();
+    rig.engine
+        .send(&session, "Say hello in five words.")
+        .await
+        .unwrap();
+    let mut replay = rig.process(FIRST).await;
+    replay.play(2..=11).await;
+    rig.wait_for(&session, RunState::Thinking).await;
+    rig.engine.send(&session, "And wave.").await.unwrap();
+    assert_eq!(replay.peer.recv().await["type"], "user");
+    replay.play(23..=23).await;
+    rig.wait_for(&session, RunState::Error).await;
+    assert_eq!(rig.engine.open(&session).unwrap().draft, "And wave.");
+    assert!(replay.peer.closed().await, "the process is ended");
+}
+
+/// Claude Code keeps no record of a trial, so the person is pointed to the button that starts
+/// it over.
+#[tokio::test]
+async fn a_trial_claude_code_cannot_carry_on_says_to_start_over() {
+    let mut rig = rig();
+    let backend = rig.backend(subscription()).await;
+    let trial = rig.engine.trial_open(&backend.id, "", None).unwrap();
+    let id = trial.bot.conversation.clone();
+    let send = |instructions: &str| {
+        let draft = TrialDraft {
+            name: "Reed".into(),
+            role: String::new(),
+            instructions: instructions.to_owned(),
+            model: Some("haiku".into()),
+            codex: None,
+            agent: None,
+        };
+        let (engine, id) = (rig.engine.clone(), id.clone());
+        async move {
+            engine
+                .trial_send(&id, draft, "Say hello in five words.")
+                .await
+                .unwrap();
+        }
+    };
+    send("Be brief.").await;
+    let peer = rig.launches.next().await;
+    let mut replay = Replay::new(peer, FIRST, &rig.folders.path().join("trial"));
+    replay.play(2..=23).await;
+    rig.wait_for(&id, RunState::Done).await;
+
+    send("Be kind.").await;
+    rig.wait_for(&id, RunState::Error).await;
+    let changed =
+        "Claude Code can't use the changed settings in this conversation. Start over to try them.";
+    assert_eq!(
+        rig.texts(&id).last().unwrap(),
+        &format!("Stuck note: {changed}")
+    );
+
+    replay.peer.die();
+    let claude = lock(&rig.engine.inner.claude)[&backend.id].clone();
+    claude.shutdown().await;
+    send("Be brief.").await;
+    rig.wait_until("the second refusal", |rig| {
+        rig.texts(&id).last().is_some_and(|text| {
+            text == "Stuck note: Claude Code no longer has this conversation. Start over to try again."
+        })
+    })
+    .await;
 }
 
 #[tokio::test]
