@@ -157,7 +157,9 @@ impl Mapper {
                     self.request(id, &method, &params);
                 }
             }
-            Inbound::Answered { .. } => {}
+            Inbound::Answered { id } => {
+                self.close(|request| id.as_str() == Some(request.id.as_str()));
+            }
             Inbound::Closed { too_long } => {
                 let message = if too_long { TOO_LONG } else { DIED };
                 self.emit(BackendEvent::Error {
@@ -579,13 +581,17 @@ impl Mapper {
 
     /// Closes the requests the server says are settled, with what this client answered.
     fn resolved(&mut self, rpc: &Value) {
+        self.with_state(|state| state.answers.remove(&rpc_key(rpc)));
+        self.close(|request| request.rpc == *rpc);
+    }
+
+    fn close(&mut self, closes: impl Fn(&OpenRequest) -> bool) {
         let closed: Vec<OpenRequest> = self
             .with_state(|state| {
                 let (closed, open) = std::mem::take(&mut state.requests)
                     .into_iter()
-                    .partition(|request| request.rpc == *rpc);
+                    .partition(closes);
                 state.requests = open;
-                state.answers.remove(&rpc_key(rpc));
                 closed
             })
             .unwrap_or_default();

@@ -703,9 +703,9 @@ impl Backend for CodexBackend {
         request: &RequestId,
         answer: Answer,
     ) -> Result<(), BackendError> {
-        let (_, connection) = self.turn_place(turn).await?;
+        let (thread, connection) = self.turn_place(turn).await?;
         let refused = |text: &str| Err(BackendError::InvalidRequest(text.to_owned()));
-        let (rpc, result) = {
+        let (rpc, result, question) = {
             let mut turns = lock(&self.turns);
             let state = turns
                 .states
@@ -719,7 +719,8 @@ impl Backend for CodexBackend {
                 return refused("That request is no longer open.");
             };
             let rpc = open.rpc.clone();
-            match (&open.asked, answer) {
+            let question = matches!(open.asked, Asked::Question { .. });
+            let (rpc, result) = match (&open.asked, answer) {
                 (Asked::Approval { .. }, Answer::AllowOnce) => {
                     open.answered = Some(RequestOutcome::Allowed);
                     (rpc, Some(json!({ "decision": "accept" })))
@@ -762,12 +763,12 @@ impl Backend for CodexBackend {
                 (Asked::Question { .. }, _) => {
                     return refused("A question takes a written answer.");
                 }
-            }
+            };
+            (rpc, result, question)
         };
-        let Some(result) = result else {
-            return Ok(());
-        };
-        if let Err(error) = connection.respond(&rpc, result).await {
+        if let Some(result) = result
+            && let Err(error) = connection.respond(&rpc, result).await
+        {
             let mut turns = lock(&self.turns);
             if let Some(open) = turns
                 .states
@@ -777,6 +778,11 @@ impl Backend for CodexBackend {
                 open.answered = None;
             }
             return Err(error);
+        }
+        // Codex settles questions asked together only once all are answered, so each closes here.
+        if question {
+            let id = json!(request);
+            connection.tell(&thread, Inbound::Answered { id });
         }
         Ok(())
     }

@@ -33,7 +33,8 @@ pub enum Inbound {
         method: String,
         params: Value,
     },
-    /// Mosspit answered the program's request with this id.
+    /// Mosspit answered a request. `id` is the program's id for it, or Mosspit's own where one
+    /// request asks several things.
     Answered {
         id: Value,
     },

@@ -1104,6 +1104,14 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
         peer.quiet().await,
         "the answer waits for the other question"
     );
+    assert_eq!(
+        take(&mut turn, 1).await,
+        vec![BackendEvent::RequestClosed {
+            id: RequestId::new("codex-turn-1-11-lang"),
+            outcome: RequestOutcome::Answered,
+        }],
+        "so the conversation moves on to the other question"
+    );
     rig.backend
         .answer(
             &turn.id,
@@ -1117,6 +1125,13 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
         json!({ "id": 11, "result": { "answers": {
             "lang": { "answers": ["Rust"] }, "why": { "answers": [] } } } })
     );
+    assert_eq!(
+        take(&mut turn, 1).await,
+        vec![BackendEvent::RequestClosed {
+            id: RequestId::new("codex-turn-1-11-why"),
+            outcome: RequestOutcome::Denied,
+        }]
+    );
     let refused = rig
         .backend
         .answer(
@@ -1126,6 +1141,57 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
         )
         .await;
     assert!(refused.is_err());
+}
+
+#[tokio::test]
+async fn a_last_answer_codex_never_got_leaves_its_question_open() {
+    let mut rig = rig();
+    let (mut peer, mut turn) = turn_on(&mut rig, Access::Read).await;
+    peer.send(
+        json!({ "id": 11, "method": "item/tool/requestUserInput", "params": {
+        "threadId": "thread-1", "turnId": "turn-1", "itemId": "q", "isBlocking": true,
+        "questions": [{ "id": "lang", "question": "Which language?" },
+            { "id": "why", "question": "Why now?" }] } }),
+    )
+    .await;
+    take(&mut turn, 2).await;
+    let written = |value: &str| Answer::Text {
+        value: value.into(),
+    };
+    let (first, last) = (
+        RequestId::new("codex-turn-1-11-lang"),
+        RequestId::new("codex-turn-1-11-why"),
+    );
+    // Codex stops reading, so nothing written from here on arrives.
+    let backend = rig.backend.clone();
+    let id = turn.id.clone();
+    let stuck = tokio::spawn(async move { backend.steer(&id, &"x".repeat(2 << 20)).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.backend
+        .answer(&turn.id, &first, written("Rust"))
+        .await
+        .unwrap();
+    let backend = rig.backend.clone();
+    let (id, asked) = (turn.id.clone(), last.clone());
+    let answered = tokio::spawn(async move { backend.answer(&id, &asked, written("Now")).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        take(&mut turn, 1).await,
+        vec![BackendEvent::RequestClosed {
+            id: first,
+            outcome: RequestOutcome::Answered,
+        }]
+    );
+    assert!(stuck.await.unwrap().is_err());
+    assert!(answered.await.unwrap().is_err());
+    assert_eq!(
+        collect(&mut turn).await,
+        vec![BackendEvent::Error {
+            message: DIED.into(),
+            code: None
+        }],
+        "the last question was never said to be answered"
+    );
 }
 
 #[tokio::test]

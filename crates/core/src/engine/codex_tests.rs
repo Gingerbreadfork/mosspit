@@ -1115,6 +1115,56 @@ async fn a_request_after_codex_restarts_is_a_new_one_with_its_own_answer() {
 }
 
 #[tokio::test]
+async fn questions_asked_together_show_one_after_another() {
+    let mut rig = rig();
+    let (backend, mut peer) = rig.backend().await;
+    let bot = rig.bot(&backend, CodexSettings::default());
+    let session = bot.conversation.clone();
+    rig.engine.send(&session, "Start it.").await.unwrap();
+    begin(&mut peer, "thread-1", "turn-1").await;
+    peer.send(
+        json!({ "id": 11, "method": "item/tool/requestUserInput", "params": {
+        "threadId": "thread-1", "turnId": "turn-1", "itemId": "q", "isBlocking": true,
+        "questions": [{ "id": "lang", "question": "Which language?" },
+            { "id": "why", "question": "Why now?" }] } }),
+    )
+    .await;
+    rig.wait_for(&session, RunState::Waiting).await;
+    let mut asked = Vec::new();
+    for value in ["Rust", "It is time"] {
+        for _ in 0..400 {
+            if rig.engine.pending().len() == 2 - asked.len() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let events = rig
+            .engine
+            .inner
+            .store
+            .events_after(&session, 0, usize::MAX)
+            .unwrap();
+        let shown = project(&events).request().cloned().unwrap();
+        rig.engine
+            .answer(
+                &session,
+                &shown.id,
+                Answer::Text {
+                    value: value.into(),
+                },
+            )
+            .await
+            .unwrap();
+        asked.push(shown.summary);
+    }
+    assert_eq!(asked, ["asks: Which language?", "asks: Why now?"]);
+    assert_eq!(
+        peer.recv().await["result"]["answers"],
+        json!({ "lang": { "answers": ["Rust"] }, "why": { "answers": ["It is time"] } })
+    );
+}
+
+#[tokio::test]
 async fn quitting_ends_a_codex_that_is_still_starting() {
     let mut rig = rig();
     let engine = rig.engine.clone();
