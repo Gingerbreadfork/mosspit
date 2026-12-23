@@ -510,7 +510,8 @@ impl Engine {
         let mut noted = None;
         // Decided against the schedule as stored, so a change made a moment ago counts.
         let updated = self.inner.store.update_schedule(id, |record| {
-            if record.paused || record.done {
+            // One that comes due while Mosspit quits is left for when it is next opened.
+            if record.paused || record.done || self.closing() {
                 return Change::Keep;
             }
             let Some(due) = next_after(&record.repeat, record.from_ms, record.anchor_ms, &zone)
@@ -610,6 +611,10 @@ impl Engine {
             return Ok(());
         }
         if let Err(error) = self.send(session, message).await {
+            // Refused because Mosspit quits, which is no failure of the run's.
+            if self.closing() {
+                return Err(error);
+            }
             let reason = error.to_string();
             self.run_ended(session, RunOutcome::Stuck, &error_detail(&reason))?;
             self.fail_turn(session, &reason, Failure::of_engine(&error));

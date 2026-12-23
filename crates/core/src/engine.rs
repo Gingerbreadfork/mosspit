@@ -62,6 +62,7 @@ const DETAIL_LENGTH: usize = 80;
 const ANSWER_LENGTH: usize = 60;
 const NO_REPLY: &str = "The backend ended the turn without a reply.";
 const CUT_SHORT: &str = "This turn was cut short because Mosspit closed while the bot was working.";
+const CLOSING: &str = "Mosspit is closing.";
 const HERMES_KEEPS: &str = "Hermes keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
 const CODEX_KEEPS: &str = "Codex keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
 const CLAUDE_KEEPS: &str = "Claude Code keeps its own record of this conversation, so this reply can't be taken back. Send a new message instead.";
@@ -284,6 +285,8 @@ struct Inner {
     passed: AtomicBool,
     /// Runs started by hand that failed to start. None of them is started later.
     given_up: Mutex<HashSet<i64>>,
+    /// Set once Mosspit quits. No turn or schedule starts after that.
+    closing: AtomicBool,
     /// Wakes the scheduler early when a schedule changes.
     wake: tokio::sync::Notify,
     /// Held while a schedule's run is checked and started, so two never start at once.
@@ -503,6 +506,7 @@ impl Engine {
                 hour12: AtomicBool::new(false),
                 passed: AtomicBool::new(false),
                 given_up: Mutex::new(HashSet::new()),
+                closing: AtomicBool::new(false),
                 wake: tokio::sync::Notify::new(),
                 starting: tokio::sync::Mutex::new(()),
                 restoring: Mutex::new(()),
@@ -1608,6 +1612,10 @@ impl Engine {
         outgoing: Outgoing<'_>,
     ) -> Result<Begun, EngineError> {
         let _switching = lock(&self.inner.switching);
+        let closing = self.closing();
+        if closing && !matches!(outgoing, Outgoing::Passed(..)) {
+            return Err(EngineError::Invalid(CLOSING.into()));
+        }
         let mut record = self.session_record(session)?;
         let who = self.who(&record)?;
         if let Some(bot) = &record.bot
@@ -1649,7 +1657,8 @@ impl Engine {
                     let flush = self.queue(session, state, text, draft)?;
                     return Ok(Begun::Waiting { flush });
                 }
-                Outgoing::Passed(text, from) if busy => {
+                // One passed on while Mosspit quits waits until it is next opened.
+                Outgoing::Passed(text, from) if busy || closing => {
                     self.hold_passed(session, state, text, from)?;
                     return Ok(Begun::Waiting { flush: false });
                 }
@@ -2739,6 +2748,11 @@ impl Engine {
     // Internals
 
     async fn run_turn(self, session: SessionId, backend: Arc<dyn Backend>, request: TurnRequest) {
+        // A backend stopped by now would start again for this turn.
+        if self.closing() {
+            self.fail_turn(&session, CUT_SHORT, Failure::kind(ErrorKind::CutShort));
+            return;
+        }
         let submitted = if backend.drops_unanswered() {
             match self
                 .submit_unless_stopped(&session, &backend, request)
@@ -4288,7 +4302,16 @@ impl Engine {
     }
 
     fn emit_moment(&self, moment: Moment) {
+        // Quitting ends the turns under way, which is no failure to tell the person about.
+        let failed = matches!(moment, Moment::Stuck { .. } | Moment::SchedulePaused { .. });
+        if failed && self.closing() {
+            return;
+        }
         self.inner.sink.send(ViewUpdate::Moment { moment });
+    }
+
+    fn closing(&self) -> bool {
+        self.inner.closing.load(Ordering::SeqCst)
     }
 
     fn emit_backends(&self) {

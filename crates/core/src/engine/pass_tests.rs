@@ -448,6 +448,39 @@ async fn a_waiting_message_from_a_bot_survives_a_restart() {
     drop(fern_feeds);
 }
 
+#[tokio::test]
+async fn a_reply_passed_on_while_mosspit_quits_waits_until_it_is_next_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    let first = rig_with(Store::open(&path).unwrap());
+    let bots = reed_and_fern(&first, 1, 1);
+    first
+        .engine
+        .send(&bots.reed, "Ask @Fern after")
+        .await
+        .unwrap();
+    until("Reed's turn", || sent(&bots.reed_stub).len() == 1).await;
+    first.engine.shutdown().await;
+    answer(&bots.reed_feeds[0], POEM);
+    until("the held pass", || !first.passes(&bots.reed).is_empty()).await;
+    settle().await;
+    assert_eq!(first.passes(&bots.reed), [("Fern".to_owned(), true)]);
+    assert!(sent(&bots.fern_stub).is_empty());
+    let _kept = (first, bots.fern_feeds);
+
+    let second = rig_with(Store::open(&path).unwrap());
+    let (fern_stub, _feeds) = stub(1);
+    lock(&second.engine.inner.backends)
+        .insert((BackendId::new("stub-f"), String::new()), fern_stub.clone());
+    second.engine.recover().await.unwrap();
+    second.engine.open(&bots.fern).unwrap();
+    until("the message's turn", || sent(&fern_stub).len() == 1).await;
+    assert_eq!(
+        second.received(&bots.fern),
+        [("Reed".to_owned(), POEM.to_owned())]
+    );
+}
+
 /// The window opens conversations from a thread with no runtime of its own.
 #[tokio::test]
 async fn opening_from_any_thread_carries_a_waiting_message_from_a_bot_on() {

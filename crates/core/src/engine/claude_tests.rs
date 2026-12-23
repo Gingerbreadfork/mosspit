@@ -20,6 +20,7 @@ use crate::thread::ThreadItem;
 
 struct Rig {
     engine: Engine,
+    sink: Arc<Collector>,
     launches: Launches,
     /// The path each Claude Code launcher was made for.
     given: Arc<Mutex<Vec<String>>>,
@@ -33,10 +34,11 @@ fn rig_on(store: Store) -> Rig {
     let seen = given.clone();
     let folders = tempfile::tempdir().unwrap();
     let ticks = Arc::new(AtomicI64::new(1_000));
+    let sink = Arc::new(Collector::default());
     let engine = Engine::new(EngineConfig {
         store,
         keys: Arc::new(MemoryKeys::new()),
-        sink: Arc::new(Collector::default()),
+        sink: sink.clone(),
         clock: Arc::new(move || ticks.fetch_add(1, Ordering::Relaxed)),
         zone: Arc::new(|| jiff::tz::TimeZone::get("Australia/Melbourne").unwrap()),
         start_gap: Duration::from_millis(1),
@@ -67,6 +69,7 @@ fn rig_on(store: Store) -> Rig {
     .unwrap();
     Rig {
         engine,
+        sink,
         launches,
         given,
         folders,
@@ -188,6 +191,21 @@ impl Rig {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         panic!("{what} never happened");
+    }
+
+    /// How many times the person was told that a bot is stuck.
+    fn stuck_moments(&self) -> usize {
+        lock(&self.sink.updates)
+            .iter()
+            .filter(|update| {
+                matches!(
+                    update,
+                    ViewUpdate::Moment {
+                        moment: Moment::Stuck { .. }
+                    }
+                )
+            })
+            .count()
     }
 
     fn texts(&self, session: &SessionId) -> Vec<String> {
@@ -786,6 +804,97 @@ async fn a_turn_cut_off_by_a_restart_is_cut_short_and_the_conversation_carries_o
     let message = peer.recv().await;
     assert_eq!(message["session_id"], SESSION);
     assert_eq!(message["message"]["content"][0]["text"], "Go on.");
+    drop(first);
+}
+
+#[tokio::test]
+async fn nothing_starts_claude_code_once_mosspit_quits() {
+    let mut rig = rig();
+    let backend = rig.backend(subscription()).await;
+    let bot = rig.bot(&backend);
+    let session = bot.conversation.clone();
+    rig.engine.set_draft(&session, "Hello").unwrap();
+
+    rig.engine.shutdown().await;
+    let refused = rig.engine.send(&session, "Hello").await.unwrap_err();
+    assert_eq!(refused.to_string(), CLOSING);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!rig.launches.any());
+    assert!(rig.texts(&session).is_empty());
+    assert_eq!(rig.engine.open(&session).unwrap().draft, "Hello");
+}
+
+#[tokio::test]
+async fn a_turn_begun_just_before_mosspit_quits_is_cut_short_and_starts_nothing() {
+    let mut rig = rig();
+    let backend = rig.backend(subscription()).await;
+    let bot = rig.bot(&backend);
+    let session = bot.conversation.clone();
+
+    // Nothing yields in between, so the turn has not reached Claude Code yet.
+    rig.engine.send(&session, "Hello").await.unwrap();
+    rig.engine.shutdown().await;
+    rig.wait_for(&session, RunState::Error).await;
+    assert!(!rig.launches.any());
+    assert_eq!(
+        rig.texts(&session),
+        ["You: Hello".to_owned(), format!("Stuck note: {CUT_SHORT}")]
+    );
+    assert_eq!(rig.stuck_moments(), 0);
+}
+
+#[tokio::test]
+async fn a_bots_message_waiting_when_mosspit_quits_starts_its_turn_when_it_is_next_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    let mut first = rig_on(Store::open(&path).unwrap());
+    let backend = first.backend(subscription()).await;
+    let bot = first.bot(&backend);
+    let session = bot.conversation.clone();
+    first
+        .engine
+        .send(&session, "Say hello in five words.")
+        .await
+        .unwrap();
+    let mut replay = first.process(FIRST).await;
+    replay.play(2..=11).await;
+    first.wait_for(&session, RunState::Thinking).await;
+    let from = Sender {
+        bot: BotId::new("moss"),
+        name: "Moss".into(),
+        look: "moss".into(),
+        passes: 1,
+        may_pass_to: Vec::new(),
+        passed: Vec::new(),
+    };
+    let held = first
+        .engine
+        .begin_turn(&session, Outgoing::Passed("Check the notes.", &from));
+    assert!(matches!(held, Ok(Begun::Waiting { flush: false })));
+
+    let engine = first.engine.clone();
+    let quitting = tokio::spawn(async move { engine.shutdown().await });
+    assert!(replay.peer.closed().await, "its input is closed");
+    // Claude Code ends once its input is closed.
+    drop(replay);
+    quitting.await.unwrap();
+    first.wait_for(&session, RunState::Error).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!first.launches.any(), "Claude Code was started again");
+    assert_eq!(first.stuck_moments(), 0);
+    let waiting = first.engine.inner.store.waiting(&session).unwrap();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].from, Some(from));
+
+    let mut second = rig_on(Store::open(&path).unwrap());
+    second.engine.recover().await.unwrap();
+    second.engine.open(&session).unwrap();
+    look(&mut second, &subscription()).await;
+    let mut peer = second.launches.next().await;
+    assert_eq!(peer.launch.resume.as_deref(), Some(SESSION));
+    initialize(&mut peer, &subscription()).await;
+    let message = peer.recv().await["message"]["content"][0]["text"].to_string();
+    assert!(message.contains("Check the notes."), "{message}");
     drop(first);
 }
 

@@ -287,9 +287,10 @@ impl Engine {
         })
     }
 
-    /// Stops every Codex app server, every agent and every Claude Code process. Call when
-    /// Mosspit quits.
+    /// Stops every Codex app server, every agent and every Claude Code process, and lets no
+    /// turn or schedule start any more. Call when Mosspit quits.
     pub async fn shutdown(&self) {
+        self.inner.closing.store(true, Ordering::SeqCst);
         // All at once and within a limit, so one that never ends holds up neither the others
         // nor quitting.
         let stopping = async {

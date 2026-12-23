@@ -965,6 +965,117 @@ async fn a_failed_run_now_that_cannot_be_recorded_at_first_still_never_starts() 
     }
 }
 
+// A schedule that comes due while Mosspit quits is left as if Mosspit had already closed.
+
+#[tokio::test]
+async fn a_schedule_that_comes_due_while_mosspit_quits_is_left_for_the_next_launch() {
+    for (catch_up, ending, late, sent) in [
+        (CatchUp::RunLate, RunEnding::Finished, true, 1),
+        (CatchUp::Skip, RunEnding::Missed, false, 0),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mosspit.db");
+        let fake = Fake::start(BackendKind::OpenAi).await;
+        let first = timed(Store::open(&path).unwrap(), "2026-06-10T08:00+10:00");
+        let bot = fern(&first, &fake).await;
+        let id = first.make(&bot.id, daily(9, 0), catch_up);
+        first.pass().await;
+        let moments = first.moments().len();
+        first.engine.shutdown().await;
+        first.set("2026-06-10T09:00:05+10:00");
+        first.pass().await;
+        assert!(first.runs(&id).is_empty());
+        let view = first.view(&id);
+        assert_eq!(view.next_due_ms, Some(ms("2026-06-10T09:00+10:00")));
+        assert_eq!((view.failures, view.paused), (0, false));
+        assert_eq!(first.moments().len(), moments);
+        drop(first);
+
+        let second = timed(Store::open(&path).unwrap(), "2026-06-10T09:10+10:00");
+        second.engine.recover().await.unwrap();
+        if sent > 0 {
+            fake.answer("Built.");
+        }
+        second.pass().await;
+        if sent > 0 {
+            second.wait_run(&id, RunState::Done).await;
+        }
+        assert_eq!(second.runs(&id), [(ending, late, String::new())]);
+        assert_eq!(fake.messages().len(), sent);
+    }
+}
+
+#[tokio::test]
+async fn a_schedule_waiting_its_turn_when_mosspit_quits_is_not_claimed() {
+    let rig = timed_with(
+        Store::open_in_memory().unwrap(),
+        "2026-06-10T08:00+10:00",
+        Duration::from_millis(500),
+        false,
+    );
+    let fake = Fake::start(BackendKind::OpenAi).await;
+    let bot = fern(&rig, &fake).await;
+    rig.make(&bot.id, daily(9, 0), CatchUp::RunLate);
+    let second = rig.make_named(&bot.id, "Inbox sweep", daily(9, 0), CatchUp::RunLate);
+    fake.answer("Built.");
+    rig.set("2026-06-10T09:00:05+10:00");
+    let engine = rig.engine.clone();
+    let pass = tokio::spawn(async move { engine.schedule_pass().await });
+    fake.wait_requests(1).await;
+    rig.engine.shutdown().await;
+    pass.await.unwrap().unwrap();
+    assert!(rig.runs(&second).is_empty());
+    assert_eq!(
+        rig.view(&second).next_due_ms,
+        Some(ms("2026-06-10T09:00+10:00"))
+    );
+    assert_eq!(fake.messages().len(), 1);
+}
+
+#[tokio::test]
+async fn a_run_refused_because_mosspit_quits_is_not_counted_as_stuck() {
+    let rig = timed(Store::open_in_memory().unwrap(), "2026-06-10T08:00+10:00");
+    let fake = Fake::start(BackendKind::OpenAi).await;
+    let bot = fern(&rig, &fake).await;
+    let id = rig.make(&bot.id, daily(9, 0), CatchUp::RunLate);
+    rig.engine.shutdown().await;
+    let refused = rig.engine.run_schedule_now(&id).await.unwrap_err();
+    assert_eq!(refused.to_string(), CLOSING);
+    assert_eq!(rig.view(&id).failures, 0);
+    assert_eq!(
+        rig.runs(&id),
+        [(RunEnding::Skipped, false, NOT_STARTED.to_owned())]
+    );
+    assert!(fake.messages().is_empty());
+}
+
+#[tokio::test]
+async fn a_schedule_that_pauses_itself_as_mosspit_quits_does_so_quietly() {
+    let rig = timed(Store::open_in_memory().unwrap(), "2026-06-10T08:00+10:00");
+    let fake = Fake::start(BackendKind::OpenAi).await;
+    let bot = fern(&rig, &fake).await;
+    let id = rig.make(&bot.id, daily(9, 0), CatchUp::RunLate);
+    for _ in 1..FAILURES_TO_PAUSE {
+        fake.fail();
+        rig.engine.run_schedule_now(&id).await.unwrap();
+        rig.wait_run(&id, RunState::Error).await;
+        // Opened, so the next run's state is its own.
+        rig.engine.open(&rig.latest_session(&id)).unwrap();
+    }
+    let told = || {
+        let failed = |moment: &Moment| {
+            matches!(moment, Moment::Stuck { .. } | Moment::SchedulePaused { .. })
+        };
+        rig.moments().iter().filter(|moment| failed(moment)).count()
+    };
+    let before = told();
+    rig.engine.run_schedule_now(&id).await.unwrap();
+    rig.engine.shutdown().await;
+    rig.wait_run(&id, RunState::Error).await;
+    assert!(rig.view(&id).paused);
+    assert_eq!(told(), before);
+}
+
 // An occurrence is skipped while the last run is still going.
 
 #[tokio::test]

@@ -857,6 +857,37 @@ async fn a_stop_returns_held_messages_to_the_composer_ahead_of_the_draft() {
     assert!(view.last_turn.try_again);
 }
 
+#[tokio::test]
+async fn a_held_message_goes_back_to_the_composer_when_its_turn_ends_as_mosspit_quits() {
+    let server = FakeServer::start().await;
+    let rig = rig();
+    let session = rig.chat_bot_with_instructions(&server).await.conversation;
+    server.enqueue(slow_chat("Part one", " and two."));
+
+    rig.engine.send(&session, "Go").await.unwrap();
+    rig.wait_for_text(&session, "Bot: Part one").await;
+    rig.engine.send(&session, "Also this").await.unwrap();
+    rig.engine.set_draft(&session, "half a thought").unwrap();
+    rig.engine.shutdown().await;
+    rig.wait_until_done(&session, "Bot: Part one and two.")
+        .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let store = &rig.engine.inner.store;
+    assert_eq!(
+        store.draft(&session).unwrap().as_deref(),
+        Some("Also this\n\nhalf a thought")
+    );
+    assert!(store.waiting(&session).unwrap().is_empty());
+    assert_eq!(rig.returned(), ["Also this"]);
+    assert_eq!(server.requests().len(), 1);
+    assert!(
+        !rig.moments()
+            .iter()
+            .any(|moment| matches!(moment, Moment::Stuck { .. }))
+    );
+}
+
 /// A chat server may take minutes to start a reply, so a stop drops the request at once and
 /// ends the turn as any stop does.
 #[tokio::test]
