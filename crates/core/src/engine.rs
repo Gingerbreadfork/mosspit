@@ -4591,6 +4591,10 @@ fn spend_view(records: &[UsageRecord]) -> SpendView {
     for record in records {
         total.add(record.cost);
     }
+    spend_of(total)
+}
+
+fn spend_of(total: CostTotal) -> SpendView {
     SpendView {
         known: total.known,
         known_text: format_usd(total.known),

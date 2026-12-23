@@ -2063,7 +2063,7 @@ fn a_schedule_s_runs_are_recorded_with_its_next_due_time_and_kept_apart_from_the
     assert_eq!(summary.last.unwrap().kind, RunKind::Skipped);
     assert_eq!(
         store
-            .runs(&schedule.id)
+            .runs(&schedule.id, 10)
             .unwrap()
             .iter()
             .map(|r| r.kind)
@@ -2083,7 +2083,7 @@ fn a_schedule_s_runs_are_recorded_with_its_next_due_time_and_kept_apart_from_the
     store.delete_schedule(&schedule.id).unwrap();
     assert_eq!(store.schedule(&schedule.id).unwrap(), None);
     assert_eq!(store.session(&sid("r1")).unwrap(), None);
-    assert!(store.runs(&schedule.id).unwrap().is_empty());
+    assert!(store.runs(&schedule.id, 10).unwrap().is_empty());
     assert_eq!(store.usage_for_bot(&BotId::new("m1")).unwrap().len(), 1);
 }
 

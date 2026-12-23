@@ -3,6 +3,10 @@ import type { RunView } from "./RunView";
 import type { SpendView } from "./SpendView";
 
 /**
- * A schedule's runs, the newest first, and what they cost in all.
+ * A schedule's newest runs, the newest first, and what every run it had cost in all.
  */
-export type ScheduleRunsView = { runs: Array<RunView>, total: SpendView, };
+export type ScheduleRunsView = { runs: Array<RunView>, 
+/**
+ * How many runs there have been, which can be more than are listed.
+ */
+count: number, total: SpendView, };

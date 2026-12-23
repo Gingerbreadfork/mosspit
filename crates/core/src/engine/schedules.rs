@@ -286,8 +286,14 @@ impl Engine {
         self.start_run(&record, run).await
     }
 
-    /// A schedule's runs, the newest first, with what each cost and what they cost in all.
-    pub fn schedule_runs(&self, id: &ScheduleId) -> Result<ScheduleRunsView, EngineError> {
+    /// A schedule's newest runs, at most `limit` of them, the newest first, with what each
+    /// cost, how many there have been and what they all cost. Each run is drawn as the bot
+    /// that ran it.
+    pub fn schedule_runs(
+        &self,
+        id: &ScheduleId,
+        limit: usize,
+    ) -> Result<ScheduleRunsView, EngineError> {
         let record = self.schedule_record(id)?;
         let store = &self.inner.store;
         let bots: HashMap<BotId, BotRecord> = store
@@ -297,8 +303,7 @@ impl Engine {
             .collect();
         let labels = self.backend_labels()?;
         let mut runs = Vec::new();
-        let mut usage = Vec::new();
-        for run in store.runs(id)? {
+        for run in store.runs(id, limit)? {
             let session = match &run.session {
                 Some(session) => store.session(session)?,
                 None => None,
@@ -334,11 +339,11 @@ impl Engine {
                 manual: run.manual,
                 row,
             });
-            usage.extend(spent);
         }
         Ok(ScheduleRunsView {
             runs,
-            total: spend_view(&usage),
+            count: store.run_count(id)?,
+            total: spend_of(store.runs_cost(id)?),
         })
     }
 

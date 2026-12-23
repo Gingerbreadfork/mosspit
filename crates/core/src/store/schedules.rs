@@ -10,6 +10,7 @@ use super::{
     SESSION_COLUMNS, Store, StoreError, delete_keeping_usage, enum_from_text, enum_to_text,
     insert_session, json_column, missing_parent, session_from_row,
 };
+use crate::cost::CostTotal;
 use crate::ids::{BotId, ScheduleId, SessionId};
 use crate::schedule::{CatchUp, Repeat};
 use crate::store::SessionRecord;
@@ -270,14 +271,40 @@ impl Store {
         Ok(before)
     }
 
-    /// A schedule's runs, the newest first.
-    pub fn runs(&self, schedule: &ScheduleId) -> Result<Vec<RunRecord>, StoreError> {
+    /// A schedule's newest runs, at most `limit` of them, the newest first.
+    pub fn runs(&self, schedule: &ScheduleId, limit: usize) -> Result<Vec<RunRecord>, StoreError> {
         self.query_runs(
             &format!(
-                "SELECT {RUN_COLUMNS} FROM schedule_runs WHERE schedule = ?1 ORDER BY id DESC"
+                "SELECT {RUN_COLUMNS} FROM schedule_runs WHERE schedule = ?1
+                 ORDER BY id DESC LIMIT {limit}"
             ),
             schedule.as_str(),
         )
+    }
+
+    /// How many runs a schedule has had, of any kind.
+    pub fn run_count(&self, schedule: &ScheduleId) -> Result<u32, StoreError> {
+        let count: i64 = self.conn().query_row(
+            "SELECT COUNT(*) FROM schedule_runs WHERE schedule = ?1",
+            params![schedule.as_str()],
+            |row| row.get(0),
+        )?;
+        Ok(u32::try_from(count)?)
+    }
+
+    /// What all of a schedule's runs cost together.
+    pub fn runs_cost(&self, schedule: &ScheduleId) -> Result<CostTotal, StoreError> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT cost FROM usage JOIN sessions ON sessions.id = usage.session
+             WHERE sessions.schedule = ?1",
+        )?;
+        let mut rows = stmt.query(params![schedule.as_str()])?;
+        let mut total = CostTotal::default();
+        while let Some(row) = rows.next()? {
+            total.add(json_column(row, 0)?);
+        }
+        Ok(total)
     }
 
     /// Runs that were claimed and never started.

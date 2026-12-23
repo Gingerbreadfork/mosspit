@@ -23,6 +23,7 @@
 		send,
 		setDraft,
 		setPrice,
+		showOlderRuns,
 		start,
 		stop
 	} from '$lib/app.svelte';
@@ -516,12 +517,14 @@
 				? {
 						view: schedule,
 						runs: app.runs.schedule === schedule.id ? app.runs.runs : [],
+						count: app.runs.schedule === schedule.id ? app.runs.count : 0,
 						total: app.runs.schedule === schedule.id ? app.runs.total : null,
 						loaded: app.runs.schedule === schedule.id && app.runs.loaded,
 						error: app.runs.schedule === schedule.id ? app.runs.error : '',
 						shown: selected?.id ?? null,
 						hour12: app.hour12,
 						onopenrun: openRun,
+						onolder: showOlderRuns,
 						onedit: () => openSchedule(schedule)
 					}
 				: null}

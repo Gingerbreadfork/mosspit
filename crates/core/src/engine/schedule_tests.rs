@@ -11,8 +11,9 @@ use super::conversation_tests::{bodies, created, event, hermes_run};
 use super::schedules::{FAILURES_TO_PAUSE, LOOK_EVERY, STILL_GOING, ScheduleDraft};
 use super::tests::{Collector, Rig, reply};
 use super::*;
+use crate::cost::{Billing, Micros};
 use crate::schedule::{CatchUp, Day, Repeat, TimeOfDay, next_after};
-use crate::store::RunKind;
+use crate::store::{Change, NewRun, RunKind};
 use crate::testkit::{FakeServer, Reply, Step};
 use crate::view::{RunEnding, ScheduleView};
 
@@ -129,7 +130,7 @@ impl Timed {
     /// Each run, newest first: how it ended, whether it was late, and why.
     fn runs(&self, id: &ScheduleId) -> Vec<(RunEnding, bool, String)> {
         self.engine
-            .schedule_runs(id)
+            .schedule_runs(id, 100)
             .unwrap()
             .runs
             .into_iter()
@@ -756,7 +757,7 @@ async fn after_a_gap_each_schedule_runs_once_late_or_records_one_missed() {
             [(RunEnding::Finished, true, String::new())]
         );
         assert_eq!(rig.runs(&skip), [(RunEnding::Missed, false, String::new())]);
-        let first = rig.engine.schedule_runs(&late).unwrap().runs.remove(0);
+        let first = rig.engine.schedule_runs(&late, 1).unwrap().runs.remove(0);
         assert_eq!(first.due_ms, ms("2026-06-10T09:00+10:00"));
         // Missed occurrences never queue up.
         assert_eq!(
@@ -1068,7 +1069,7 @@ async fn run_now_starts_at_once_without_moving_the_next_due_time() {
             refused.to_string(),
             "The last run of Morning build check is still going. Run it again once it finishes."
         );
-        let run = rig.engine.schedule_runs(&id).unwrap().runs.remove(0);
+        let run = rig.engine.schedule_runs(&id, 1).unwrap().runs.remove(0);
         assert!(run.manual);
         assert_eq!(run.ending, RunEnding::Working);
         assert_eq!(fake.messages().len(), 1);
@@ -1385,6 +1386,96 @@ async fn a_run_s_moments_name_its_schedule() {
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].bot, row);
     assert_eq!(pending[0].bot_name, "Fern");
+}
+
+#[tokio::test]
+async fn as_many_runs_are_listed_as_asked_for_while_the_count_and_cost_cover_them_all() {
+    let rig = timed(Store::open_in_memory().unwrap(), "2026-06-10T08:00+10:00");
+    let fake = Fake::start(BackendKind::OpenAi).await;
+    let bot = fern(&rig, &fake).await;
+    let id = rig.make(&bot.id, daily(9, 0), CatchUp::RunLate);
+    let store = &rig.engine.inner.store;
+    for n in 0..5 {
+        let claimed = NewRun {
+            due_ms: n,
+            at_ms: n,
+            kind: RunKind::Claimed,
+            late: false,
+            manual: false,
+            reason: String::new(),
+        };
+        let record = |_: &mut _| Change::Record(claimed.clone());
+        let (schedule, run) = store.update_schedule(&id, record).unwrap().unwrap();
+        let session = rig.engine.open_run(&schedule, run.unwrap()).unwrap();
+        store
+            .record_usage(&UsageRecord {
+                session,
+                turn: TurnId::new("t1"),
+                model: None,
+                usage: Usage::default(),
+                cost: Cost::Known {
+                    micros: Micros(10_000),
+                    billing: Billing::Metered,
+                },
+                at_ms: n,
+            })
+            .unwrap();
+    }
+
+    for (limit, newest) in [(2, vec![4, 3]), (4, vec![4, 3, 2, 1])] {
+        let view = rig.engine.schedule_runs(&id, limit).unwrap();
+        let listed: Vec<i64> = view.runs.iter().map(|run| run.due_ms).collect();
+        assert_eq!(listed, newest);
+        assert_eq!(view.count, 5);
+        assert_eq!(view.total.known, Micros(50_000));
+        let first = view.runs[0].spend.as_ref().unwrap();
+        assert_eq!(first.known, Micros(10_000));
+    }
+}
+
+#[tokio::test]
+async fn a_run_keeps_the_face_of_the_bot_that_ran_it_when_the_schedule_changes_bots() {
+    let rig = timed(Store::open_in_memory().unwrap(), "2026-06-10T08:00+10:00");
+    let fake = Fake::start(BackendKind::OpenAi).await;
+    let bot = fern(&rig, &fake).await;
+    let other = rig
+        .engine
+        .new_bot(NewBot {
+            handle: String::new(),
+            backend: bot.backend.clone(),
+            name: "Reed".into(),
+            model: Some("test-model".into()),
+            density: Density::Desk,
+            role: String::new(),
+            instructions: String::new(),
+            look: "reed-look".into(),
+            codex: None,
+            agent: None,
+            group: None,
+        })
+        .unwrap();
+    let id = rig.make(&bot.id, daily(9, 0), CatchUp::RunLate);
+    for bot in [&bot.id, &other.id] {
+        let changed = draft(bot, "Morning build check", daily(9, 0), CatchUp::RunLate);
+        rig.engine.edit_schedule(&id, changed).unwrap();
+        fake.answer("Done.");
+        rig.engine.run_schedule_now(&id).await.unwrap();
+        rig.wait_run(&id, RunState::Done).await;
+    }
+
+    let runs = rig.engine.schedule_runs(&id, 2).unwrap().runs;
+    let faces: Vec<(String, String)> = runs
+        .into_iter()
+        .map(|run| run.row.unwrap())
+        .map(|row| (row.name, row.look))
+        .collect();
+    assert_eq!(
+        faces,
+        [
+            ("Reed".to_owned(), "reed-look".to_owned()),
+            ("Fern".to_owned(), "Fern".to_owned()),
+        ]
+    );
 }
 
 #[tokio::test]

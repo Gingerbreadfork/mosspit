@@ -56,6 +56,8 @@ import { isTrial, trialRow, trialThread } from './trial.svelte';
 export { toError };
 
 const DRAFT_DELAY = 400;
+/** How many of a schedule's runs are listed at first, and how many more Show older adds. */
+const RUNS_AT_ONCE = 200;
 
 interface Usage {
 	session: SessionId | null;
@@ -83,6 +85,10 @@ function emptyLog(session: SessionId | null): RequestLog {
 interface Runs {
 	schedule: ScheduleId | null;
 	runs: RunView[];
+	/** How many runs there have been, which can be more than are listed. */
+	count: number;
+	/** How many runs to ask for, more after each Show older. */
+	limit: number;
 	total: SpendView | null;
 	loaded: boolean;
 	/** Why the runs couldn't be loaded. */
@@ -90,7 +96,7 @@ interface Runs {
 }
 
 function emptyRuns(schedule: ScheduleId | null): Runs {
-	return { schedule, runs: [], total: null, loaded: false, error: '' };
+	return { schedule, runs: [], count: 0, limit: RUNS_AT_ONCE, total: null, loaded: false, error: '' };
 }
 
 /** A conversation a Hermes server holds from elsewhere, open in the conversation pane. */
@@ -429,16 +435,26 @@ async function refreshBotSpend(bot: BotId) {
 
 /** Reloads a schedule's runs, if it is still the one shown. The older run open keeps its row fresh. */
 async function refreshRuns(id: ScheduleId) {
+	const limit = app.runs.limit;
+	// A list asked for before more runs were wanted would be too short.
+	const wanted = () => app.scheduleId === id && app.runs.limit === limit;
 	try {
-		const { runs, total } = await core.scheduleRuns(id);
-		if (app.scheduleId !== id) return;
-		app.runs = { schedule: id, runs, total, loaded: true, error: '' };
+		const { runs, count, total } = await core.scheduleRuns(id, limit);
+		if (!wanted()) return;
+		app.runs = { schedule: id, runs, count, limit, total, loaded: true, error: '' };
 		const older = app.olderRun;
 		const fresh = older ? runs.find((r) => r.row?.id === older.id)?.row : undefined;
 		if (fresh) app.olderRun = fresh;
 	} catch (error) {
-		if (app.scheduleId === id) app.runs = { ...emptyRuns(id), error: toError(error).message };
+		if (wanted()) app.runs = { ...emptyRuns(id), limit, error: toError(error).message };
 	}
+}
+
+/** Lists more of the shown schedule's runs, going further back. */
+export async function showOlderRuns() {
+	if (!app.scheduleId) return;
+	app.runs.limit += RUNS_AT_ONCE;
+	await refreshRuns(app.scheduleId);
 }
 
 /** Reloads a conversation's requests, if it is still the one shown. */

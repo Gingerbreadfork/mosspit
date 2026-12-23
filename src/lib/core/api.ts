@@ -389,9 +389,9 @@ export async function runScheduleNow(schedule: ScheduleId): Promise<void> {
 	return invoke<void>('run_schedule_now', { schedule });
 }
 
-/** A schedule's runs, the newest first, and what they cost in all. */
-export async function scheduleRuns(schedule: ScheduleId): Promise<ScheduleRunsView> {
-	return invoke<ScheduleRunsView>('schedule_runs', { schedule });
+/** A schedule's newest runs, at most `limit` of them, the newest first, and what all its runs cost. */
+export async function scheduleRuns(schedule: ScheduleId, limit: number): Promise<ScheduleRunsView> {
+	return invoke<ScheduleRunsView>('schedule_runs', { schedule, limit });
 }
 
 /** When a rule would first run if saved now, and the rule in words. */

@@ -546,13 +546,15 @@ pub async fn run_schedule_now(core: State<'_, Core>, schedule: ScheduleId) -> Co
     Ok(core.engine.run_schedule_now(&schedule).await?)
 }
 
-/// A schedule's runs, the newest first, and what they cost in all.
+/// A schedule's newest runs, at most `limit` of them, the newest first, and what every run it
+/// had cost in all.
 #[tauri::command]
 pub fn schedule_runs(
     core: State<'_, Core>,
     schedule: ScheduleId,
+    limit: usize,
 ) -> CommandResult<ScheduleRunsView> {
-    Ok(core.engine.schedule_runs(&schedule)?)
+    Ok(core.engine.schedule_runs(&schedule, limit)?)
 }
 
 /// When a rule would first run if saved now, and the rule in words.

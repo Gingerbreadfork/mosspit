@@ -18,7 +18,7 @@
 		SpendView,
 		TurnUsageView
 	} from '$lib/core/index';
-	import { endingTone, endingWords, lateWords, runTime, whenWords, ruleInLine } from '$lib/schedules';
+	import { endingTone, endingWords, lateWords, newestLine, runTime, whenWords, ruleInLine } from '$lib/schedules';
 	import Critter from '$lib/critter/Critter.svelte';
 	import { faces } from '$lib/ui.svelte';
 	import Abilities from './Abilities.svelte';
@@ -28,6 +28,8 @@
 	interface Scheduled {
 		view: ScheduleView;
 		runs: RunView[];
+		/** How many runs there have been, which can be more than are listed. */
+		count: number;
 		total: SpendView | null;
 		loaded: boolean;
 		error: string;
@@ -35,6 +37,8 @@
 		shown: string | null;
 		hour12: boolean;
 		onopenrun: (run: RunView) => void;
+		/** Lists more runs, going further back. */
+		onolder: () => Promise<void>;
 		onedit: () => void;
 	}
 
@@ -185,6 +189,16 @@
 	const shown = $derived(identityFor === bot.id ? identity : null);
 	const showBotTotal = $derived(prefs.showPrices && bot.conversations > 1);
 
+	let runList = $state<HTMLUListElement>();
+
+	/** Lists more runs. They push the button down, so the focus goes to the first of them. */
+	async function showOlder() {
+		const listed = scheduled?.runs.length ?? 0;
+		await scheduled?.onolder();
+		await tick();
+		runList?.querySelector<HTMLElement>(`li:nth-child(n + ${listed + 1}) button`)?.focus({ preventScroll: true });
+	}
+
 	function onkeydown(event: KeyboardEvent) {
 		const i = tabs.indexOf(tab);
 		const moves: Record<string, Tab | undefined> = {
@@ -251,7 +265,7 @@
 						: `No runs yet. The first is ${whenWords(scheduled.view.next_due_ms, Date.now(), scheduled.hour12)}.`}
 				</p>
 			{:else}
-				<ul class="runs">
+				<ul class="runs" bind:this={runList}>
 					{#each scheduled.runs as run (run.id)}
 						{@const late = lateWords(run, scheduled.hour12)}
 						{@const opened = run.row !== null && run.row.id === scheduled.shown}
@@ -271,6 +285,12 @@
 						</li>
 					{/each}
 				</ul>
+				{#if scheduled.count > scheduled.runs.length}
+					<div class="older">
+						<p class="note">{newestLine(scheduled.runs.length, scheduled.count)}</p>
+						<button type="button" class="btn" onclick={showOlder}>Show older</button>
+					</div>
+				{/if}
 				{#if scheduled.total && prefs.showPrices && (scheduled.total.known > 0 || scheduled.total.unknown_turns > 0)}
 					<p class="total foot">{spendText('All runs', scheduled.total)}</p>
 				{/if}
@@ -616,12 +636,17 @@
 		margin-top: 6px;
 	}
 
-	.missing {
+	.missing,
+	.older {
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 6px;
 		margin-bottom: 12px;
+	}
+
+	.older {
+		margin-top: 10px;
 	}
 
 	.choices {

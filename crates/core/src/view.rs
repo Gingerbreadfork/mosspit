@@ -248,11 +248,13 @@ pub struct RunView {
     pub row: Option<BotView>,
 }
 
-/// A schedule's runs, the newest first, and what they cost in all.
+/// A schedule's newest runs, the newest first, and what every run it had cost in all.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ScheduleRunsView {
     pub runs: Vec<RunView>,
+    /// How many runs there have been, which can be more than are listed.
+    pub count: u32,
     pub total: SpendView,
 }
 

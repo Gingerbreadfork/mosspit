@@ -205,6 +205,11 @@ export function lateWords(run: Pick<RunView, 'late' | 'due_ms' | 'at_ms' | 'endi
 	return `Ran late, due ${dateText(run.due_ms, run.at_ms)} ${time}`;
 }
 
+/** Says that a list of runs leaves the older ones out. */
+export function newestLine(listed: number, count: number): string {
+	return `Only the newest ${listed.toLocaleString('en-US')} of ${count.toLocaleString('en-US')} runs are listed.`;
+}
+
 /** The question Delete schedule asks once. */
 export function deleteQuestion(name: string, runs: number): string {
 	if (runs === 0) return `Delete ${name}?`;

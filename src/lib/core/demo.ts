@@ -1919,7 +1919,7 @@ function scheduleCommand(cmd: string, args: Args): unknown {
 		}
 		case 'schedule_runs': {
 			const s = findSchedule(id);
-			const runs = s.runs.map((run) => ({
+			const runs = s.runs.slice(0, args.limit as number).map((run) => ({
 				id: run.id,
 				due_ms: run.due_ms,
 				at_ms: run.at_ms,
@@ -1931,7 +1931,7 @@ function scheduleCommand(cmd: string, args: Args): unknown {
 				row: (run.session && runRows.find((r) => r.id === run.session)) || null
 			}));
 			const total = spend(s.runs.flatMap((r) => (r.session ? (usage[r.session] ?? []) : [])));
-			return structuredClone({ runs, total });
+			return structuredClone({ runs, count: s.runs.length, total });
 		}
 		case 'schedule_preview': {
 			const repeat = args.repeat as Repeat;

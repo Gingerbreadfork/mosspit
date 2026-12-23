@@ -7,6 +7,7 @@ import {
 	draftOf,
 	endingWords,
 	lateWords,
+	newestLine,
 	nextRunLine,
 	nextRunShort,
 	repeatOf,
@@ -197,6 +198,11 @@ describe('how a run ended', () => {
 		expect(deleteQuestion('Morning build check', 12)).toBe('Delete Morning build check and its 12 runs?');
 		expect(deleteQuestion('Morning build check', 1)).toBe('Delete Morning build check and its run?');
 		expect(deleteQuestion('Morning build check', 0)).toBe('Delete Morning build check?');
+	});
+
+	it('says when a list leaves the older runs out', () => {
+		expect(newestLine(200, 5000)).toBe('Only the newest 200 of 5,000 runs are listed.');
+		expect(newestLine(1200, 5000)).toBe('Only the newest 1,200 of 5,000 runs are listed.');
 	});
 });
 
