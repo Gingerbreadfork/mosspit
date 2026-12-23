@@ -218,7 +218,10 @@ let readingKey = 0;
 type ThreadUpdate = Extract<ViewUpdate, { type: 'thread' | 'waiting' }>;
 /** Updates that arrived while a thread was being opened, kept until its reply lands. */
 const held = new Map<SessionId, ThreadUpdate[]>();
+/** Requests whose answer is on its way to the core. */
 const answering = new Set<string>();
+/** Requests the core took an answer for, until they no longer wait. */
+const answered = new Set<string>();
 let ticker: ReturnType<typeof setInterval> | undefined;
 let tickEvery = 0;
 let midnight: ReturnType<typeof setTimeout> | undefined;
@@ -382,6 +385,7 @@ function onUpdate(update: ViewUpdate) {
 		}
 		case 'pending':
 			app.pending = update.requests;
+			forgetAnswered();
 			{
 				const shown = selectedConversation();
 				if (shown) refreshRequestLog(shown);
@@ -788,14 +792,23 @@ export async function answer(choice: Answer) {
 /** Answers a request in any conversation. A second answer to the same request is ignored. Throws a `CommandError`. */
 export async function answerRequest(session: SessionId, request: RequestId, choice: Answer) {
 	const key = `${session}/${request}`;
-	if (answering.has(key)) return;
+	if (answering.has(key) || answered.has(key)) return;
 	answering.add(key);
 	try {
 		await core.answer(session, request, choice);
+		answered.add(key);
+		forgetAnswered();
 	} catch (error) {
-		answering.delete(key);
 		throw toError(error);
+	} finally {
+		answering.delete(key);
 	}
+}
+
+/** Forgets the answered requests that no longer wait, so one that comes with the same id can be answered. */
+function forgetAnswered() {
+	const waiting = new Set(app.pending.map((p) => `${p.session}/${p.request.id}`));
+	for (const key of answered) if (!waiting.has(key)) answered.delete(key);
 }
 
 // The calls below throw a `CommandError` so the dialogs can show its message.

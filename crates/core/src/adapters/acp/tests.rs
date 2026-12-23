@@ -754,6 +754,45 @@ async fn an_option_whose_first_value_is_not_known_is_left_alone() {
 }
 
 #[tokio::test]
+async fn a_request_id_is_not_used_again_once_the_agent_restarts() {
+    let mut rig = rig();
+    let ask = json!({ "jsonrpc": "2.0", "id": 0, "method": "session/request_permission",
+        "params": { "sessionId": "s1", "toolCall": { "toolCallId": "t1" },
+            "options": [{ "optionId": "yes", "kind": "allow_once", "name": "Yes" }] } });
+    let mut ids = Vec::new();
+    for session in [None, Some("s1")] {
+        let submitted = rig.submit(request("go", session, rig.folder.path()));
+        let mut peer = rig.launches.next().await;
+        peer.start_agent(true).await;
+        if session.is_none() {
+            peer.new_session("s1").await;
+        } else {
+            let load = peer.expect("session/load").await;
+            peer.reply(&load, json!({})).await;
+        }
+        peer.expect("session/prompt").await;
+        let mut turn = submitted.await.unwrap().unwrap();
+        peer.send(ask.clone()).await;
+        let events = until(&mut turn, |event| {
+            matches!(event, BackendEvent::RequestOpened { .. })
+        })
+        .await;
+        let Some(BackendEvent::RequestOpened { id, .. }) = events.last().cloned() else {
+            unreachable!()
+        };
+        rig.backend
+            .answer(&turn.id, &id, Answer::AllowOnce)
+            .await
+            .unwrap();
+        assert_eq!(peer.recv().await["id"], 0);
+        ids.push(id);
+        peer.die();
+        until(&mut turn, ended).await;
+    }
+    assert_ne!(ids[0], ids[1]);
+}
+
+#[tokio::test]
 async fn stopping_the_agent_for_good_ends_one_that_is_still_starting() {
     let mut rig = rig();
     let submitted = rig.submit(request("hello", None, rig.folder.path()));

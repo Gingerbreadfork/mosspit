@@ -1222,7 +1222,7 @@ impl RunStream {
             non_empty(payload.get("prompt_id")).or_else(|| non_empty(payload.get("request_id")));
         let id = match &server_id {
             Some(id) => RequestId::new(id.as_str()),
-            None => RequestId::new(format!("request-{}", seq.unwrap_or_default())),
+            None => RequestId::new(format!("request-{}-{}", self.turn, seq.unwrap_or_default())),
         };
         let choices: Vec<String> = payload
             .get("choices")
@@ -2375,12 +2375,39 @@ pub(crate) mod tests {
         let BackendEvent::RequestOpened { id, summary, .. } = opened.event else {
             panic!("expected a request, got {opened:?}");
         };
-        assert_eq!(id, RequestId::new("request-4"));
+        assert_eq!(id, RequestId::new(format!("request-{RUN}-4")));
         assert_eq!(summary, "wants to run a command.");
         backend.answer(&turn.id, &id, Answer::Deny).await.unwrap();
 
         let body: Value = serde_json::from_str(&server.requests()[2].body).unwrap();
         assert_eq!(body, json!({ "choice": "deny" }));
+    }
+
+    #[tokio::test]
+    async fn an_approval_without_an_id_is_the_same_one_when_its_run_is_replayed_and_only_then() {
+        let server = FakeServer::start().await;
+        let backend = backend(&server, None);
+        let mut ids = Vec::new();
+        for run in [RUN, RUN, "run_test2"] {
+            server.enqueue(Reply::Sse(vec![
+                event(
+                    4,
+                    json!({ "event": "approval.request", "command": "ls", "choices": ["once"] }),
+                ),
+                completed(5, "Done", false),
+            ]));
+            let events = collect(backend.resume(&TurnId::new(run), None).await.unwrap()).await;
+            ids.extend(
+                events
+                    .into_iter()
+                    .filter_map(|item| match item.unwrap().event {
+                        BackendEvent::RequestOpened { id, .. } => Some(id),
+                        _ => None,
+                    }),
+            );
+        }
+        assert_eq!(ids[0], ids[1]);
+        assert_ne!(ids[0], ids[2]);
     }
 
     #[tokio::test]

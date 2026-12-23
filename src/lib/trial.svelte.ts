@@ -33,7 +33,16 @@ export const trial = $state<Trial>({ id: null, row: null, thread: null, on: '', 
 
 /** Bumped whenever the trial is thrown away, so replies for an older one are ignored. */
 let generation = 0;
+/** Requests whose answer is on its way to the core. */
 const answering = new Set<string>();
+/** The request the core took an answer for, while it still waits. */
+let answered: string | null = null;
+
+/** A key for the trial's waiting request. */
+function waitingKey(): string | null {
+	const request = trial.thread?.request;
+	return trial.id && request ? `${trial.id}/${request.id}` : null;
+}
 
 /** A key for what a trial runs on, to notice when the editor's choice changes. */
 export function runsOn(
@@ -60,6 +69,7 @@ export function trialRow(row: BotView) {
 export function trialThread(update: Extract<ViewUpdate, { type: 'thread' }>) {
 	if (!isTrial(update.session) || !trial.thread) return;
 	trial.thread = applyNumbered(trial.thread, update.seq, update.patches) ?? trial.thread;
+	if (answered !== waitingKey()) answered = null;
 }
 
 export function trialRunning(): boolean {
@@ -134,14 +144,15 @@ export async function stopTrial() {
 export async function answerTrial(choice: Answer) {
 	const id = trial.id;
 	const request = trial.thread?.request;
-	if (!id || !request) return;
-	const key = `${id}/${request.id}`;
-	if (answering.has(key)) return;
+	const key = waitingKey();
+	if (!id || !request || !key || key === answered || answering.has(key)) return;
 	answering.add(key);
 	try {
 		await core.answer(id, request.id, choice);
+		if (key === waitingKey()) answered = key;
 	} catch (error) {
-		answering.delete(key);
 		if (isTrial(id)) trial.error = toError(error).message;
+	} finally {
+		answering.delete(key);
 	}
 }

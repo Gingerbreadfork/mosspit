@@ -463,7 +463,7 @@ async fn the_recorded_command_turn_asks_and_is_allowed_once() {
         input: "ls -la".into(),
     });
     expected.push(BackendEvent::RequestOpened {
-        id: RequestId::new("codex-0"),
+        id: RequestId::new("codex-01a2265a-9114-7442-8a7f-fae249346be5-0"),
         kind: RequestKind::Approval,
         summary: "wants to run a command in /tmp/mosspit-test/work.".into(),
         command: Some("/bin/bash -lc 'ls -la'".into()),
@@ -473,13 +473,17 @@ async fn the_recorded_command_turn_asks_and_is_allowed_once() {
     assert_eq!(take(&mut turn, expected.len()).await, expected);
 
     rig.backend
-        .answer(&turn.id, &RequestId::new("codex-0"), Answer::AllowOnce)
+        .answer(
+            &turn.id,
+            &RequestId::new("codex-01a2265a-9114-7442-8a7f-fae249346be5-0"),
+            Answer::AllowOnce,
+        )
         .await
         .unwrap();
     replay.play(62..=90).await;
     let mut expected = vec![
         BackendEvent::RequestClosed {
-            id: RequestId::new("codex-0"),
+            id: RequestId::new("codex-01a2265a-9114-7442-8a7f-fae249346be5-0"),
             outcome: RequestOutcome::Allowed,
         },
         BackendEvent::ToolProgress {
@@ -872,7 +876,7 @@ async fn a_command_approval_is_answered_each_way() {
         let mut rig = rig();
         let (mut peer, mut turn) = asked(&mut rig, all.clone()).await;
         rig.backend
-            .answer(&turn.id, &RequestId::new("codex-7"), answer)
+            .answer(&turn.id, &RequestId::new("codex-turn-1-7"), answer)
             .await
             .unwrap();
         assert_eq!(
@@ -888,7 +892,7 @@ async fn a_command_approval_is_answered_each_way() {
         assert_eq!(
             closed,
             vec![BackendEvent::RequestClosed {
-                id: RequestId::new("codex-7"),
+                id: RequestId::new("codex-turn-1-7"),
                 outcome
             }]
         );
@@ -900,7 +904,7 @@ async fn a_denial_stops_the_turn_when_the_server_offers_no_other_way() {
     let mut rig = rig();
     let (mut peer, turn) = asked(&mut rig, Some(json!(["accept", "cancel"]))).await;
     rig.backend
-        .answer(&turn.id, &RequestId::new("codex-7"), Answer::Deny)
+        .answer(&turn.id, &RequestId::new("codex-turn-1-7"), Answer::Deny)
         .await
         .unwrap();
     assert_eq!(
@@ -913,7 +917,7 @@ async fn a_denial_stops_the_turn_when_the_server_offers_no_other_way() {
 async fn answers_codex_does_not_offer_are_refused() {
     let mut rig = rig();
     let (mut peer, turn) = asked(&mut rig, Some(json!(["accept", "decline"]))).await;
-    let id = RequestId::new("codex-7");
+    let id = RequestId::new("codex-turn-1-7");
     for answer in [
         Answer::AllowAlways,
         Answer::Text {
@@ -932,7 +936,11 @@ async fn answers_codex_does_not_offer_are_refused() {
     assert!(peer.quiet().await, "nothing is sent for a refused answer");
     let unknown = rig
         .backend
-        .answer(&turn.id, &RequestId::new("codex-99"), Answer::AllowOnce)
+        .answer(
+            &turn.id,
+            &RequestId::new("codex-turn-1-99"),
+            Answer::AllowOnce,
+        )
         .await;
     assert!(unknown.is_err());
 }
@@ -978,7 +986,7 @@ async fn a_file_change_approval_shows_the_paths_and_counts() {
     assert_eq!(
         events[1],
         BackendEvent::RequestOpened {
-            id: RequestId::new("codex-req-3"),
+            id: RequestId::new("codex-turn-1-req-3"),
             kind: RequestKind::Approval,
             summary: "wants to change 2 files.".into(),
             command: Some("src/a.rs  +2 \u{2212}1\nsrc/new.rs (new)  +2 \u{2212}0".into()),
@@ -1004,7 +1012,7 @@ async fn a_file_change_approval_is_answered_each_way() {
         let mut rig = rig();
         let (mut peer, turn) = files_asked(&mut rig).await;
         rig.backend
-            .answer(&turn.id, &RequestId::new("codex-req-3"), answer)
+            .answer(&turn.id, &RequestId::new("codex-turn-1-req-3"), answer)
             .await
             .unwrap();
         assert_eq!(
@@ -1037,7 +1045,7 @@ async fn a_wider_root_is_never_allowed_for_the_session() {
         .backend
         .answer(
             &turn2.id,
-            &RequestId::new("codex-4"),
+            &RequestId::new("codex-turn-1-4"),
             Answer::Text {
                 value: "session".into(),
             },
@@ -1065,7 +1073,7 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
         opened,
         vec![
             BackendEvent::RequestOpened {
-                id: RequestId::new("codex-11-lang"),
+                id: RequestId::new("codex-turn-1-11-lang"),
                 kind: RequestKind::Question,
                 summary: "asks: Which language?".into(),
                 command: None,
@@ -1073,7 +1081,7 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
                 flagged: false,
             },
             BackendEvent::RequestOpened {
-                id: RequestId::new("codex-11-why"),
+                id: RequestId::new("codex-turn-1-11-why"),
                 kind: RequestKind::Question,
                 summary: "asks: Why now?".into(),
                 command: None,
@@ -1085,7 +1093,7 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
     rig.backend
         .answer(
             &turn.id,
-            &RequestId::new("codex-11-lang"),
+            &RequestId::new("codex-turn-1-11-lang"),
             Answer::Text {
                 value: "Rust".into(),
             },
@@ -1097,7 +1105,11 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
         "the answer waits for the other question"
     );
     rig.backend
-        .answer(&turn.id, &RequestId::new("codex-11-why"), Answer::Deny)
+        .answer(
+            &turn.id,
+            &RequestId::new("codex-turn-1-11-why"),
+            Answer::Deny,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -1107,7 +1119,11 @@ async fn questions_are_asked_one_by_one_and_answered_together() {
     );
     let refused = rig
         .backend
-        .answer(&turn.id, &RequestId::new("codex-11-why"), Answer::AllowOnce)
+        .answer(
+            &turn.id,
+            &RequestId::new("codex-turn-1-11-why"),
+            Answer::AllowOnce,
+        )
         .await;
     assert!(refused.is_err());
 }
@@ -1140,7 +1156,7 @@ async fn stopping_cancels_what_waits_then_interrupts() {
         collect(&mut turn).await,
         vec![
             BackendEvent::RequestClosed {
-                id: RequestId::new("codex-7"),
+                id: RequestId::new("codex-turn-1-7"),
                 outcome: RequestOutcome::Withdrawn
             },
             BackendEvent::TurnEnded {
@@ -1150,7 +1166,11 @@ async fn stopping_cancels_what_waits_then_interrupts() {
     );
     let late = rig
         .backend
-        .answer(&turn.id, &RequestId::new("codex-7"), Answer::AllowOnce)
+        .answer(
+            &turn.id,
+            &RequestId::new("codex-turn-1-7"),
+            Answer::AllowOnce,
+        )
         .await;
     assert!(
         late.is_err(),

@@ -1057,6 +1057,64 @@ async fn an_edit_to_a_bot_reaches_codex_with_the_next_message() {
 }
 
 #[tokio::test]
+async fn a_request_after_codex_restarts_is_a_new_one_with_its_own_answer() {
+    let mut rig = rig();
+    let (bot, mut peer) = waiting_on_approval(&mut rig).await;
+    let session = bot.conversation.clone();
+    let first = rig.engine.pending()[0].request.id.clone();
+    rig.engine
+        .answer(&session, &first, Answer::Deny)
+        .await
+        .unwrap();
+    peer.recv().await;
+    peer.notify(
+        "serverRequest/resolved",
+        json!({ "threadId": "thread-1", "requestId": 3 }),
+    )
+    .await;
+    peer.die();
+    rig.wait_for(&session, RunState::Error).await;
+
+    rig.engine.send(&session, "Again.").await.unwrap();
+    let mut peer = rig.launches.next().await;
+    peer.start().await;
+    let resume = peer.expect("thread/resume").await;
+    peer.reply(&resume, json!({ "thread": { "id": "thread-1" } }))
+        .await;
+    let told = peer.expect("thread/inject_items").await;
+    peer.reply(&told, json!({})).await;
+    let call = peer.expect("turn/start").await;
+    peer.reply(&call, json!({ "turn": { "id": "turn-2" } }))
+        .await;
+    // The new Codex counts its requests from the start, so it comes to the same number.
+    peer.send(
+        json!({ "id": 3, "method": "item/commandExecution/requestApproval", "params": {
+        "threadId": "thread-1", "turnId": "turn-2", "itemId": "exec-2",
+        "command": "make deploy", "cwd": "/work/site",
+        "availableDecisions": ["accept", "cancel"] } }),
+    )
+    .await;
+    rig.wait_for(&session, RunState::Waiting).await;
+    let second = rig.engine.pending()[0].request.id.clone();
+    rig.engine
+        .answer(&session, &second, Answer::AllowOnce)
+        .await
+        .unwrap();
+    assert_eq!(
+        peer.recv().await,
+        json!({ "id": 3, "result": { "decision": "accept" } })
+    );
+    let log = rig.engine.request_log(&session).unwrap();
+    let mut commands: Vec<_> = log.iter().filter_map(|r| r.command.as_deref()).collect();
+    commands.sort_unstable();
+    assert_eq!(
+        commands,
+        ["/bin/bash -lc 'rm -rf build'", "make deploy"],
+        "each request keeps its own place in the log"
+    );
+}
+
+#[tokio::test]
 async fn quitting_ends_a_codex_that_is_still_starting() {
     let mut rig = rig();
     let engine = rig.engine.clone();

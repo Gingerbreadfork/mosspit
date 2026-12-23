@@ -414,7 +414,8 @@ impl Mapper {
         let empty = Tool::default();
         let tool = self.tools.get(&tool_id).unwrap_or(&empty);
         let (summary, command) = asked(tool, &self.folder);
-        let id = RequestId::new(format!("acp-{}", rpc_key(&rpc)));
+        // The agent numbers its requests from the start again each time it starts.
+        let id = RequestId::new(format!("{}-{}", self.turn, rpc_key(&rpc)));
         self.with_state(|state| {
             state.requests.retain(|known| known.id != id);
             state.requests.push(OpenRequest {

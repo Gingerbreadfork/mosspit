@@ -439,7 +439,8 @@ impl Mapper {
     }
 
     fn request(&mut self, rpc: Value, method: &str, params: &Value) {
-        let key = rpc_key(&rpc);
+        // Codex numbers its requests from the start again each time it starts.
+        let key = format!("{}-{}", self.turn, rpc_key(&rpc));
         match method {
             "item/commandExecution/requestApproval" => {
                 let (session, decline) = offered(params.get("availableDecisions"));
