@@ -14,6 +14,7 @@ export type UpdateState =
 	| { kind: 'downloading'; version: string; fraction: number }
 	| { kind: 'ready'; version: string }
 	| { kind: 'installing'; version: string }
+	| { kind: 'installed'; version: string }
 	| { kind: 'failed'; message: string; version: string | null };
 
 const BUSY: readonly RunState[] = ['thinking', 'tool', 'waiting'];
@@ -39,6 +40,24 @@ export function unresumable<B extends { backend: string }>(
 	return bots.filter((bot) => !resumes.has(bot.backend));
 }
 
+/** Whether an update has been downloaded or installed and waits for the bots to finish. */
+export function waitsToRestart(state: UpdateState): boolean {
+	return state.kind === 'ready' || state.kind === 'installed';
+}
+
+/**
+ * What to do now with an update that waits. Busy bots hold back both steps, since one can start
+ * work while the package installs, unless the person chose to update `anyway`.
+ */
+export function nextStep(
+	state: UpdateState,
+	bots: readonly { state: RunState }[],
+	anyway: boolean
+): 'install' | 'restart' | null {
+	if (!waitsToRestart(state) || !(anyway || mayRestart(bots))) return null;
+	return state.kind === 'installed' ? 'restart' : 'install';
+}
+
 /** Whether a background check is due. A clock that went backwards counts as due. */
 export function checkDue(now: number, lastCheckedAt: number | null): boolean {
 	return lastCheckedAt === null || now - lastCheckedAt >= CHECK_EVERY || now < lastCheckedAt;
@@ -46,7 +65,7 @@ export function checkDue(now: number, lastCheckedAt: number | null): boolean {
 
 /** Whether a check may start now. Nothing interrupts an update that is already under way. */
 export function canCheck(state: UpdateState): boolean {
-	return !['checking', 'downloading', 'ready', 'installing'].includes(state.kind);
+	return !['checking', 'downloading', 'ready', 'installing', 'installed'].includes(state.kind);
 }
 
 /** Whether there is something to download and install. */
@@ -124,6 +143,10 @@ export function statusSentence(state: UpdateState, now: number, lastCheckedAt: n
 			return `Version ${state.version} is downloaded. Mosspit restarts when ${botCount(busy)} ${busy === 1 ? 'finishes' : 'finish'}.`;
 		case 'installing':
 			return `Installing version ${state.version}. Mosspit restarts by itself.`;
+		case 'installed':
+			return busy === 0
+				? `Version ${state.version} is installed. Restart Mosspit to use it.`
+				: `Version ${state.version} is installed. Mosspit restarts when ${botCount(busy)} ${busy === 1 ? 'finishes' : 'finish'}.`;
 		case 'failed':
 			return state.version === null
 				? `The last check failed: ${sentence(state.message)}`
@@ -145,6 +168,8 @@ export function updateLine(state: UpdateState, busy: number): { text: string; ac
 			return { text: `Update ready, waiting for ${botCount(busy)}`, action: null };
 		case 'installing':
 			return { text: 'Installing update', action: null };
+		case 'installed':
+			return { text: busy === 0 ? 'Update installed' : `Update installed, waiting for ${botCount(busy)}`, action: null };
 		case 'failed':
 			return state.version === null ? null : { text: `Version ${state.version} could not be installed`, action: 'Try again' };
 		default:

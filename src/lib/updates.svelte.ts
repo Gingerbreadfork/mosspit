@@ -1,6 +1,6 @@
 // Self-updates: when to check, what was found, and when the app may restart to install it.
 
-import { app, toError } from './app.svelte';
+import { allRows, app, toError } from './app.svelte';
 import * as core from './core/api';
 import type { AgentView, UpdateNote, UpdateSettings } from './core/index';
 import { checkForUpdate, relaunch, updateError, type FoundUpdate } from './core/updates';
@@ -11,9 +11,10 @@ import {
 	canCheck,
 	checkDue,
 	firstLine,
-	mayRestart,
+	nextStep,
 	shouldAnnounce,
 	unresumable,
+	waitsToRestart,
 	type UpdateState
 } from './update-rules';
 
@@ -42,10 +43,11 @@ export const updates = $state({
 	lastCheckedAt: readNumber(CHECKED_AT_KEY)
 });
 
-/** The bots a restart would cut short. */
-export const atRisk = () => unresumable(app.bots, app.backends);
+/** The rows a restart would cut short: bots, Hermes section conversations and schedules' runs. */
+export const atRisk = () => unresumable(allRows(), app.backends);
 
 let found: FoundUpdate | null = null;
+let restarting = false;
 let timer: ReturnType<typeof setInterval> | undefined;
 
 /** Writes what happened to the log. The log is never worth failing an update over. */
@@ -95,11 +97,9 @@ export async function startUpdates() {
 	} catch {
 		// The defaults stand.
 	}
-	// A downloaded update installs as soon as the last busy bot finishes.
+	// An update goes on as soon as the last busy bot finishes.
 	$effect.root(() => {
-		$effect(() => {
-			if (updates.state.kind === 'ready' && mayRestart(atRisk())) void finish();
-		});
+		$effect(() => void goOn(false));
 	});
 	schedule();
 }
@@ -163,28 +163,25 @@ export function requestUpdate(): boolean {
 /** Updates and restarts now, whatever the bots are doing. */
 export function updateAnyway() {
 	updates.confirming = false;
-	if (updates.state.kind === 'ready') void finish();
+	if (waitsToRestart(updates.state)) void goOn(true);
 	else void download(true);
 }
 
 /** Downloads now and restarts once no bot is busy. */
 export function updateWhenIdle() {
 	updates.confirming = false;
-	if (updates.state.kind === 'ready') {
-		if (mayRestart(atRisk())) void finish();
-	} else {
-		void download(false);
-	}
+	if (waitsToRestart(updates.state)) void goOn(false);
+	else void download(false);
 }
 
 export function cancelUpdate() {
 	updates.confirming = false;
 }
 
-async function download(restartNow: boolean) {
+async function download(anyway: boolean) {
 	const update = found;
 	const kind = updates.state.kind;
-	if (!update || kind === 'downloading' || kind === 'ready' || kind === 'installing') return;
+	if (!update || kind === 'downloading' || kind === 'ready' || kind === 'installing' || kind === 'installed') return;
 	updates.state = { kind: 'downloading', version: update.version, fraction: 0 };
 	try {
 		await update.download((fraction) => {
@@ -199,23 +196,45 @@ async function download(restartNow: boolean) {
 	}
 	note({ type: 'downloaded', version: update.version });
 	updates.state = { kind: 'ready', version: update.version };
-	if (restartNow) await finish();
+	await goOn(anyway);
 }
 
-/** Installs the downloaded update and restarts into it. */
-async function finish() {
+/** Installs a downloaded update, or restarts into an installed one, unless busy bots hold it back. */
+async function goOn(anyway: boolean) {
+	const step = nextStep(updates.state, atRisk(), anyway);
+	if (step === 'install') await install(anyway);
+	else if (step === 'restart') await restart();
+}
+
+async function install(anyway: boolean) {
 	const update = found;
-	if (!update || updates.state.kind !== 'ready') return;
+	if (!update) return;
+	// The bots that were asked about have finished, or the person has answered.
+	updates.confirming = false;
 	updates.state = { kind: 'installing', version: update.version };
 	note({ type: 'installing', version: update.version });
 	try {
 		await update.install();
-		await relaunch();
 	} catch (error) {
 		const message = updateError(error);
 		const version = update.version;
 		note(isRefusal(message) ? { type: 'refused', version } : { type: 'install_failed', version });
 		updates.state = { kind: 'failed', message, version };
+		return;
+	}
+	updates.state = { kind: 'installed', version: update.version };
+	await goOn(anyway);
+}
+
+async function restart() {
+	if (restarting) return;
+	restarting = true;
+	try {
+		await relaunch();
+	} catch {
+		// The update is in place, so Settings still offers the restart.
+	} finally {
+		restarting = false;
 	}
 }
 

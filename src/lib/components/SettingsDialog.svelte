@@ -12,7 +12,7 @@
 	import { loadRunningSettings, requestQuit, running, setKeepRunning, setStartAtLogin } from '$lib/running.svelte';
 	import { THEME_CHOICES, type ThemeChoice } from '$lib/theme';
 	import { setTheme, theme } from '$lib/theme.svelte';
-	import { busyCount, busyWarning, canCheck, installable, statusSentence } from '$lib/update-rules';
+	import { busyCount, busyWarning, canCheck, installable, statusSentence, waitsToRestart } from '$lib/update-rules';
 	import {
 		atRisk,
 		cancelUpdate,
@@ -288,7 +288,7 @@
 						<button type="button" class="btn primary" onclick={() => requestUpdate()}>
 							Install {offered} and restart
 						</button>
-					{:else if updates.state.kind === 'ready'}
+					{:else if waitsToRestart(updates.state)}
 						<button type="button" class="btn primary" onclick={() => requestUpdate()}>Restart now</button>
 					{/if}
 				</div>

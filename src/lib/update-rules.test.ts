@@ -10,11 +10,13 @@ import {
 	firstLine,
 	installable,
 	mayRestart,
+	nextStep,
 	percent,
 	shouldAnnounce,
 	statusSentence,
 	unresumable,
 	updateLine,
+	waitsToRestart,
 	when,
 	type UpdateState
 } from './update-rules';
@@ -56,6 +58,42 @@ describe('unresumable', () => {
 	});
 });
 
+describe('nextStep', () => {
+	const ready: UpdateState = { kind: 'ready', version: '0.2.0' };
+	const installed: UpdateState = { kind: 'installed', version: '0.2.0' };
+
+	it('installs what is downloaded, then restarts, once no bot is busy', () => {
+		expect(nextStep(ready, bots('idle', 'done'), false)).toBe('install');
+		expect(nextStep(installed, bots('idle', 'done'), false)).toBe('restart');
+	});
+
+	it('waits for a busy bot before the restart as well as before the install', () => {
+		expect(nextStep(ready, bots('idle', 'thinking'), false)).toBe(null);
+		expect(nextStep(installed, bots('idle', 'thinking'), false)).toBe(null);
+	});
+
+	it('goes on past busy bots when the person chose to', () => {
+		expect(nextStep(ready, bots('thinking'), true)).toBe('install');
+		expect(nextStep(installed, bots('waiting'), true)).toBe('restart');
+	});
+
+	it('does nothing while no update waits', () => {
+		const others: UpdateState[] = [
+			{ kind: 'idle' },
+			{ kind: 'checking' },
+			{ kind: 'available', version: '0.2.0', note: '' },
+			{ kind: 'downloading', version: '0.2.0', fraction: 1 },
+			{ kind: 'installing', version: '0.2.0' },
+			{ kind: 'failed', message: 'x', version: '0.2.0' }
+		];
+		for (const state of others) {
+			expect(waitsToRestart(state)).toBe(false);
+			expect(nextStep(state, [], true)).toBe(null);
+		}
+		expect([ready, installed].every(waitsToRestart)).toBe(true);
+	});
+});
+
 describe('checkDue', () => {
 	it('is due when never checked, or six hours after the last check', () => {
 		expect(checkDue(NOW, null)).toBe(true);
@@ -78,6 +116,7 @@ describe('canCheck', () => {
 			[{ kind: 'downloading', version: '0.2.0', fraction: 0.5 }, false],
 			[{ kind: 'ready', version: '0.2.0' }, false],
 			[{ kind: 'installing', version: '0.2.0' }, false],
+			[{ kind: 'installed', version: '0.2.0' }, false],
 			[{ kind: 'failed', message: 'x', version: null }, true]
 		];
 		for (const [state, expected] of states) expect(canCheck(state)).toBe(expected);
@@ -90,6 +129,7 @@ describe('installable', () => {
 		expect(installable({ kind: 'failed', message: 'x', version: '0.2.0' })).toBe('0.2.0');
 		expect(installable({ kind: 'failed', message: 'x', version: null })).toBe(null);
 		expect(installable({ kind: 'ready', version: '0.2.0' })).toBe(null);
+		expect(installable({ kind: 'installed', version: '0.2.0' })).toBe(null);
 	});
 });
 
@@ -169,6 +209,9 @@ describe('statusSentence', () => {
 		expect(say({ kind: 'ready', version: '0.2.0' }, null, 2)).toBe('Version 0.2.0 is downloaded. Mosspit restarts when 2 bots finish.');
 		expect(say({ kind: 'ready', version: '0.2.0' }, null, 1)).toBe('Version 0.2.0 is downloaded. Mosspit restarts when 1 bot finishes.');
 		expect(say({ kind: 'installing', version: '0.2.0' })).toBe('Installing version 0.2.0. Mosspit restarts by itself.');
+		expect(say({ kind: 'installed', version: '0.2.0' }, null, 2)).toBe('Version 0.2.0 is installed. Mosspit restarts when 2 bots finish.');
+		expect(say({ kind: 'installed', version: '0.2.0' }, null, 1)).toBe('Version 0.2.0 is installed. Mosspit restarts when 1 bot finishes.');
+		expect(say({ kind: 'installed', version: '0.2.0' })).toBe('Version 0.2.0 is installed. Restart Mosspit to use it.');
 	});
 
 	it('quotes the error and ends it with one full stop', () => {
@@ -196,5 +239,7 @@ describe('updateLine', () => {
 		expect(updateLine({ kind: 'ready', version: '0.2.0' }, 2)).toEqual({ text: 'Update ready, waiting for 2 bots', action: null });
 		expect(updateLine({ kind: 'ready', version: '0.2.0' }, 1)).toEqual({ text: 'Update ready, waiting for 1 bot', action: null });
 		expect(updateLine({ kind: 'installing', version: '0.2.0' }, 0)).toEqual({ text: 'Installing update', action: null });
+		expect(updateLine({ kind: 'installed', version: '0.2.0' }, 1)).toEqual({ text: 'Update installed, waiting for 1 bot', action: null });
+		expect(updateLine({ kind: 'installed', version: '0.2.0' }, 0)).toEqual({ text: 'Update installed', action: null });
 	});
 });
