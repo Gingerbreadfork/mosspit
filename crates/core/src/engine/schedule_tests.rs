@@ -652,6 +652,36 @@ async fn a_chat_run_cut_short_by_a_restart_ends_stuck_and_is_not_sent_again() {
     )));
 }
 
+#[tokio::test]
+async fn a_run_that_cannot_be_read_after_a_restart_ends_stuck() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    let fake = Fake::start(BackendKind::OpenAi).await;
+    let first = timed(Store::open(&path).unwrap(), "2026-06-10T08:00+10:00");
+    let bot = fern(&first, &fake).await;
+    let id = first.make(&bot.id, daily(9, 0), CatchUp::RunLate);
+    fake.hang();
+    first.set("2026-06-10T09:00:05+10:00");
+    first.pass().await;
+    first.wait_run(&id, RunState::Thinking).await;
+    fake.wait_requests(1).await;
+    drop(first);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("UPDATE events SET event = '{}'")
+        .unwrap();
+
+    let second = timed(Store::open(&path).unwrap(), "2026-06-10T09:02+10:00");
+    second.engine.recover().await.unwrap();
+    second.pass().await;
+    assert_eq!(second.run_state(&id), Some(RunState::Error));
+    assert_eq!(
+        second.runs(&id),
+        [(RunEnding::Stuck, false, error_detail(CUT_SHORT))]
+    );
+    assert_eq!(fake.messages(), [MESSAGE]);
+}
+
 // An occurrence is skipped while the last run is still going.
 
 #[tokio::test]

@@ -2557,7 +2557,11 @@ impl Engine {
         let (mut picked_up, mut cut_short) = (0, 0);
         for record in self.inner.store.sessions()? {
             if was_running(record.state) {
-                self.restore(&record)?;
+                if let Err(error) = self.restore(&record) {
+                    self.settle_unrestored(&record, &error);
+                    cut_short += 1;
+                    continue;
+                }
                 match self.pick_up(&record.id).await {
                     Some(true) => picked_up += 1,
                     Some(false) => cut_short += 1,
@@ -2627,6 +2631,31 @@ impl Engine {
         lock(&self.inner.live).insert(session.clone(), state);
         lock(&self.inner.pickups).insert(session, Pickup { open, replied });
         Ok(())
+    }
+
+    /// Ends the turn of a conversation that couldn't be restored, so it isn't shown as working
+    /// for ever. Each part is saved even if another can't be.
+    fn settle_unrestored(&self, record: &SessionRecord, error: &EngineError) {
+        let _restoring = lock(&self.inner.restoring);
+        let session = &record.id;
+        if lock(&self.inner.live).contains_key(session) {
+            return;
+        }
+        if let Ok(backend) = self.backend_record(&record.backend) {
+            log::turn_stuck(session, backend.kind, Failure::of_engine(error));
+        }
+        let (store, at_ms) = (&self.inner.store, self.now());
+        let event = BackendEvent::Error {
+            message: CUT_SHORT.to_owned(),
+            code: None,
+        };
+        let _ = store.append_event(session, None, &event, at_ms);
+        let _ = store.close_turn(session);
+        let _ = store.close_open_requests(session, RequestOutcome::Withdrawn, at_ms);
+        let _ = store.set_session_state(session, RunState::Error, at_ms);
+        if !record.schedule.is_empty() {
+            let _ = self.run_ended(session, RunOutcome::Stuck, &error_detail(CUT_SHORT));
+        }
     }
 
     /// Reopens the stream of a turn `restore` loaded, or fails the turn when it can't be

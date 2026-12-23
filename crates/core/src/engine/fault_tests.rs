@@ -1191,6 +1191,48 @@ async fn a_saved_state_that_disagrees_with_the_stored_events_is_put_right() {
     assert_eq!(second.texts(&session), before);
 }
 
+/// Makes a conversation's stored events unreadable.
+fn damage(path: &std::path::Path, session: &SessionId) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    let changed = conn
+        .execute(
+            "UPDATE events SET event = '{}' WHERE session = ?1",
+            [session.as_str()],
+        )
+        .unwrap();
+    assert!(changed > 0);
+}
+
+#[tokio::test]
+async fn a_conversation_that_cannot_be_read_does_not_stop_the_others_recovering() {
+    let server = FakeServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    let first = rig_at(&path);
+    let healthy = first.bot(Kind::Chat, &server).await;
+    let damaged = first.bot(Kind::Chat, &server).await;
+    for session in [&healthy, &damaged] {
+        server.enqueue(Reply::Sse(vec![chunk("Half"), hang()]));
+        first.engine.send(session, "Go").await.unwrap();
+        first.wait_for_text(session, "Bot: Half").await;
+    }
+    damage(&path, &damaged);
+
+    // The one worked on last is recovered first.
+    let second = rig_at(&path);
+    second.engine.recover().await.unwrap();
+
+    second.settle(&healthy, RunState::Error).await;
+    assert_eq!(second.state(&damaged), RunState::Error);
+    // Its backend can be changed again, since no turn is taken to be running on it.
+    let bot = second.bot_of(&damaged);
+    let backend = second.engine.bot_record(&bot).unwrap().backend;
+    second.engine.ensure_backend_idle(&backend).unwrap();
+    // It stays that way after another restart.
+    let third = rig_at(&path);
+    assert_eq!(third.state(&damaged), RunState::Error);
+}
+
 // What the log hears
 
 /// Every field of every captured event, for checking that nothing private got in.
