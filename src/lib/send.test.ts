@@ -3,11 +3,13 @@ import type { Attachment, BotView } from './core/index';
 
 const core = vi.hoisted(() => ({
 	send: vi.fn(),
-	setDraft: vi.fn(async (_session: string, _text: string) => {})
+	setDraft: vi.fn(async (_session: string, _text: string) => {}),
+	copiedFiles: vi.fn(),
+	copiedFileBytes: vi.fn()
 }));
 vi.mock('./core/api', async (original) => ({ ...(await original<object>()), ...core }));
 
-import { app, draftTarget, send, setDraft } from './app.svelte';
+import { app, copiedAsFiles, draftTarget, send, setDraft } from './app.svelte';
 import { MAX_ATTACHMENTS, roomFor, TOO_MANY } from './attach/intake';
 
 const file = (id: string): Attachment => ({
@@ -104,4 +106,14 @@ describe('a message the core refuses', () => {
 		vi.runAllTimers();
 		expect(core.setDraft).not.toHaveBeenCalled();
 	});
+});
+
+it('reads each copied file by its own id, also when another paste comes meanwhile', async () => {
+	const names: Record<number, string> = { 4: 'a.txt', 5: 'b.txt', 6: 'c.txt', 7: 'd.txt' };
+	const list = (...ids: number[]) => ids.map((id) => ({ id, name: names[id], size: 5 }));
+	core.copiedFiles.mockResolvedValueOnce(list(4, 5)).mockResolvedValueOnce(list(6, 7));
+	core.copiedFileBytes.mockImplementation(async (id: number) => new TextEncoder().encode(names[id]).buffer);
+	const pastes = await Promise.all([copiedAsFiles(), copiedAsFiles()]);
+	const read = await Promise.all(pastes.flat().map(async (f) => [f.name, await f.text()]));
+	expect(read).toEqual(Object.values(names).map((name) => [name, name]));
 });

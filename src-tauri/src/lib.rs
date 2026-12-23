@@ -33,6 +33,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(Quitting::default())
         .manage(updates::Pending::default())
+        .manage(copied::Listed::default())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let faces_dir = app.path().app_cache_dir().ok().map(|dir| dir.join("faces"));

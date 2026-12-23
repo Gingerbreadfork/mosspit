@@ -33,7 +33,7 @@ use tauri::{AppHandle, State};
 use ts_rs::TS;
 
 use crate::approve;
-use crate::copied;
+use crate::copied::{self, CopiedFile, Listed};
 use crate::engine::Core;
 use crate::error::{CommandError, ErrorCode};
 use crate::flatpak;
@@ -635,45 +635,29 @@ pub async fn attachment(core: State<'_, Core>, id: AttachmentId) -> CommandResul
     Ok(Response::new(bytes))
 }
 
-/// A file the person copied in a file manager.
-#[derive(Clone, Debug, Serialize, TS)]
-#[ts(export)]
-pub struct CopiedFile {
-    pub name: String,
-    pub size: u64,
-}
-
 /// The files on the clipboard, for a paste the webview received only as paths.
 #[tauri::command]
-pub async fn copied_files(app: AppHandle) -> CommandResult<Vec<CopiedFile>> {
-    Ok(copied::files(&app)
-        .await
-        .into_iter()
-        .map(|file| CopiedFile {
-            name: file.name,
-            size: file.size,
-        })
-        .collect())
+pub async fn copied_files(
+    app: AppHandle,
+    listed: State<'_, Listed>,
+) -> CommandResult<Vec<CopiedFile>> {
+    Ok(listed.remember(copied::files(&app).await))
 }
 
-/// One copied file's bytes, as a raw response. `index` counts in the order `copied_files` gave.
+/// The bytes of a file `copied_files` listed, as a raw response. The clipboard isn't read
+/// again, so what is copied meanwhile makes no difference.
 #[tauri::command]
-pub async fn copied_file(app: AppHandle, index: usize) -> CommandResult<Response> {
-    let file = copied::files(&app)
-        .await
-        .into_iter()
-        .nth(index)
-        .ok_or_else(|| invalid("That file is no longer on the clipboard. Copy it again."))?;
-    if file.size > copied::MAX_BYTES {
-        return Err(invalid(&format!("{} is too large to attach.", file.name)));
+pub async fn copied_file(listed: State<'_, Listed>, id: u64) -> CommandResult<Response> {
+    let Some(file) = listed.take(id) else {
+        return Err(invalid(
+            "That file is no longer on the clipboard. Copy it again.",
+        ));
+    };
+    match tauri::async_runtime::spawn_blocking(move || copied::read(&file.path)).await {
+        Ok(Ok(Some(bytes))) => Ok(Response::new(bytes)),
+        Ok(Ok(None)) => Err(invalid(&format!("{} is too large to attach.", file.name))),
+        _ => Err(invalid(&format!("{} couldn't be read.", file.name))),
     }
-    let name = file.name;
-    tauri::async_runtime::spawn_blocking(move || std::fs::read(file.path))
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .map(Response::new)
-        .ok_or_else(|| invalid(&format!("{name} couldn't be read.")))
 }
 
 /// Removes a message held for the next turn, before it is sent.

@@ -472,9 +472,9 @@ export async function copiedFiles(): Promise<CopiedFile[]> {
 	return invoke<CopiedFile[]>('copied_files');
 }
 
-/** One copied file's bytes, by its place in the list `copiedFiles` gave. */
-export async function copiedFileBytes(index: number): Promise<ArrayBuffer> {
-	return invoke<ArrayBuffer>('copied_file', { index });
+/** The bytes of a file `copiedFiles` listed. The core gives each only once. */
+export async function copiedFileBytes(id: number): Promise<ArrayBuffer> {
+	return invoke<ArrayBuffer>('copied_file', { id });
 }
 
 export async function stop(session: SessionId): Promise<void> {

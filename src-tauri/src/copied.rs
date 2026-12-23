@@ -1,18 +1,104 @@
 //! Files the person copied in a file manager. This webview gives a paste only their paths,
 //! so the shell reads the list from the desktop's clipboard and the files from disk.
 
+use std::collections::VecDeque;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use serde::Serialize;
 use tauri::AppHandle;
+use ts_rs::TS;
 
 /// The largest copied file the shell reads.
-pub const MAX_BYTES: u64 = 64_000_000;
+const MAX_BYTES: u64 = 64_000_000;
+/// How many pastes are remembered while the window reads their files.
+const MAX_PASTES: usize = 8;
 
 /// A copied file that can be read: its path, name and size.
 pub struct Copied {
     pub path: PathBuf,
     pub name: String,
     pub size: u64,
+}
+
+/// A file the person copied in a file manager.
+#[derive(Clone, Debug, Serialize, TS)]
+#[ts(export)]
+pub struct CopiedFile {
+    /// What `copied_file` is asked for, once.
+    pub id: u64,
+    pub name: String,
+    pub size: u64,
+}
+
+/// The files each recent paste listed, until the window asks for them.
+#[derive(Default)]
+pub struct Listed(Mutex<Pastes>);
+
+#[derive(Default)]
+struct Pastes {
+    last_id: u64,
+    /// Each paste's files by id, the oldest paste first.
+    files: VecDeque<Vec<(u64, Copied)>>,
+}
+
+impl Listed {
+    /// Remembers one paste's files, each under an id that is never used again.
+    pub fn remember(&self, files: Vec<Copied>) -> Vec<CopiedFile> {
+        if files.is_empty() {
+            return Vec::new();
+        }
+        let mut pastes = self.lock();
+        let mut shown = Vec::with_capacity(files.len());
+        let mut paste = Vec::with_capacity(files.len());
+        for file in files {
+            pastes.last_id += 1;
+            shown.push(CopiedFile {
+                id: pastes.last_id,
+                name: file.name.clone(),
+                size: file.size,
+            });
+            paste.push((pastes.last_id, file));
+        }
+        if pastes.files.len() == MAX_PASTES {
+            pastes.files.pop_front();
+        }
+        pastes.files.push_back(paste);
+        shown
+    }
+
+    /// Hands over a listed file and forgets it.
+    pub fn take(&self, id: u64) -> Option<Copied> {
+        let mut pastes = self.lock();
+        let file = pastes.files.iter_mut().find_map(|paste| {
+            let at = paste.iter().position(|(listed, _)| *listed == id)?;
+            Some(paste.swap_remove(at).1)
+        });
+        pastes.files.retain(|paste| !paste.is_empty());
+        file
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Pastes> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A listed file's bytes, or `None` when it is too large. The checks are made again here, as
+/// the file may have changed since it was listed.
+pub fn read(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    // Checked before opening, as opening a pipe waits for something to write to it.
+    let Some(now) = describe(path) else {
+        return Err(ErrorKind::NotFound.into());
+    };
+    if now.size > MAX_BYTES {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= MAX_BYTES).then_some(bytes))
 }
 
 /// The files on the clipboard, in order. Folders and files that can't be read are left out.
@@ -124,6 +210,85 @@ mod tests {
 
         assert!(describe(dir.path()).is_none());
         assert!(describe(&dir.path().join("gone.txt")).is_none());
+    }
+
+    fn listed(name: &str) -> Copied {
+        Copied {
+            path: PathBuf::from("/home/me").join(name),
+            name: name.to_owned(),
+            size: 5,
+        }
+    }
+
+    fn paste(listing: &Listed, names: &[&str]) -> Vec<u64> {
+        let files = names.iter().map(|name| listed(name)).collect();
+        listing.remember(files).iter().map(|file| file.id).collect()
+    }
+
+    fn name_of(listing: &Listed, id: u64) -> Option<String> {
+        listing.take(id).map(|file| file.name)
+    }
+
+    #[test]
+    fn a_paste_during_another_leaves_the_first_ones_files_alone() {
+        let listing = Listed::default();
+        let first = paste(&listing, &["a.txt", "b.txt"]);
+        assert_eq!(name_of(&listing, first[0]).as_deref(), Some("a.txt"));
+        let second = paste(&listing, &["c.txt", "d.txt"]);
+        assert_eq!(name_of(&listing, second[0]).as_deref(), Some("c.txt"));
+        assert_eq!(name_of(&listing, first[1]).as_deref(), Some("b.txt"));
+        assert_eq!(name_of(&listing, second[1]).as_deref(), Some("d.txt"));
+    }
+
+    #[test]
+    fn a_file_is_handed_over_once_and_its_id_is_never_used_again() {
+        let listing = Listed::default();
+        let first = paste(&listing, &["a.txt"]);
+        assert!(listing.take(first[0]).is_some());
+        assert!(listing.take(first[0]).is_none());
+        assert!(listing.lock().files.is_empty());
+        let second = paste(&listing, &["b.txt"]);
+        assert_ne!(first, second);
+        assert!(listing.take(first[0]).is_none());
+    }
+
+    #[test]
+    fn pastes_that_are_never_read_do_not_pile_up() {
+        let listing = Listed::default();
+        let many: Vec<String> = (0..500).map(|n| format!("{n}.txt")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        let oldest = paste(&listing, &["old.txt"]);
+        let large = paste(&listing, &many);
+        for _ in 0..MAX_PASTES - 1 {
+            paste(&listing, &["new.txt"]);
+        }
+        assert_eq!(listing.lock().files.len(), MAX_PASTES);
+        assert!(listing.take(oldest[0]).is_none());
+        assert_eq!(name_of(&listing, large[0]).as_deref(), Some("0.txt"));
+        assert_eq!(name_of(&listing, large[499]).as_deref(), Some("499.txt"));
+    }
+
+    #[test]
+    fn a_file_is_checked_again_when_it_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.md");
+        std::fs::write(&path, b"hello").unwrap();
+        assert!(describe(&path).is_some());
+        assert_eq!(read(&path).unwrap().as_deref(), Some(&b"hello"[..]));
+
+        // Grown past the limit since it was listed.
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MAX_BYTES + 1).unwrap();
+        assert!(read(&path).unwrap().is_none());
+        file.set_len(MAX_BYTES).unwrap();
+        assert!(read(&path).unwrap().is_some());
+
+        // Replaced by a folder, then gone.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(read(&path).is_err());
+        std::fs::remove_dir(&path).unwrap();
+        assert!(read(&path).is_err());
     }
 
     #[cfg(unix)]

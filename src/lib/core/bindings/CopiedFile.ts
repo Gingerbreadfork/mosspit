@@ -3,4 +3,8 @@
 /**
  * A file the person copied in a file manager.
  */
-export type CopiedFile = { name: string, size: number, };
+export type CopiedFile = { 
+/**
+ * What `copied_file` is asked for, once.
+ */
+id: number, name: string, size: number, };

@@ -625,9 +625,9 @@ export function draftTarget(): AttachTarget | undefined {
 export async function copiedAsFiles(): Promise<File[]> {
 	const listed = await core.copiedFiles();
 	const files: File[] = [];
-	for (const [index, file] of listed.entries()) {
+	for (const { id, name } of listed) {
 		try {
-			files.push(new File([await core.copiedFileBytes(index)], file.name));
+			files.push(new File([await core.copiedFileBytes(id)], name));
 		} catch (error) {
 			app.lastError = toError(error).message;
 		}
