@@ -21,6 +21,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 pub use account::{CodexModel, CodexStatus, UsageWindow};
 pub use settings::{Access, CodexRun, CodexSettings, check_effort, check_folder};
@@ -68,6 +69,8 @@ pub struct CodexBackend {
     call_timeout: Duration,
     capabilities: Capabilities,
     connection: tokio::sync::Mutex<Option<Arc<Connection>>>,
+    /// Set once Codex is stopped for good, which also ends a start still under way.
+    ended: CancellationToken,
     account: Arc<Mutex<Account>>,
     turns: Arc<Mutex<Turns>>,
     /// The threads loaded into the app server, by their ids.
@@ -133,6 +136,7 @@ impl CodexBackend {
                 usage: UsageSupport::Tokens,
             },
             connection: tokio::sync::Mutex::new(None),
+            ended: CancellationToken::new(),
             account: Arc::new(Mutex::new(Account::default())),
             turns: Arc::new(Mutex::new(Turns::default())),
             threads: Mutex::new(HashMap::new()),
@@ -150,6 +154,9 @@ impl CodexBackend {
             self.note(false, None, None);
             return Err(BackendError::InvalidRequest(NOT_FOUND.to_owned()));
         }
+        if self.ended.is_cancelled() {
+            return Err(BackendError::Dropped);
+        }
         let pipes = self.launcher.launch().await?;
         let watcher = Arc::new(Watcher {
             account: self.account.clone(),
@@ -163,17 +170,19 @@ impl CodexBackend {
                 "version": env!("CARGO_PKG_VERSION"),
             }
         });
-        let started = match connection.call("initialize", info).await {
+        let starting = async {
+            let started = connection.call("initialize", info).await?;
+            connection.notify("initialized", None).await?;
+            Ok(started)
+        };
+        let started = self.ended.run_until_cancelled(starting).await;
+        let started = match started.unwrap_or(Err(BackendError::Dropped)) {
             Ok(started) => started,
             Err(error) => {
                 connection.stop().await;
-                return Err(error.into());
+                return Err(error);
             }
         };
-        if let Err(error) = connection.notify("initialized", None).await {
-            connection.stop().await;
-            return Err(error);
-        }
         let version = started
             .get("userAgent")
             .and_then(Value::as_str)
@@ -314,8 +323,9 @@ impl CodexBackend {
         Ok(found.into_iter().map(|(_, model)| model).collect())
     }
 
-    /// Stops the app server, as when Mosspit quits.
+    /// Stops the app server for good, as when Mosspit quits, even while it is starting.
     pub async fn shutdown(&self) {
+        self.ended.cancel();
         if let Some(connection) = self.connection.lock().await.take() {
             connection.stop().await;
         }

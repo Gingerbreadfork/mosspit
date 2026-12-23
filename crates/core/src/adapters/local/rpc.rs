@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::process::Child;
 use tokio::sync::{mpsc, oneshot};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::transport::{Line, Lines, Pipes};
@@ -145,16 +146,17 @@ impl Connection {
     }
 
     pub fn is_closed(&self) -> bool {
-        self.closed.load(Ordering::SeqCst)
+        self.closed.load(Ordering::SeqCst) || self.halt.is_cancelled()
     }
 
-    /// Sends a call and waits for its answer, up to the call time limit.
+    /// Sends a call and waits for its answer, both within the call time limit.
     pub async fn call(&self, method: &str, params: Value) -> Answer {
+        let limit = Instant::now() + self.call_timeout;
         let (id, receiver) = match self.send_call(method, params).await {
             Ok(sent) => sent,
             Err(error) => return Err(CallError::Failed(error)),
         };
-        match tokio::time::timeout(self.call_timeout, receiver).await {
+        match tokio::time::timeout_at(limit, receiver).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(_)) => Err(CallError::Failed(self.failure())),
             Err(_) => {
@@ -225,20 +227,35 @@ impl Connection {
         message
     }
 
+    /// Writes one message, up to the call time limit.
     async fn write(&self, message: &Value) -> Result<(), BackendError> {
         let mut line = serde_json::to_vec(message).map_err(|error| {
             BackendError::Protocol(format!("a call couldn't be written: {error}"))
         })?;
         line.push(b'\n');
-        let mut writer = self.writer.lock().await;
-        let Some(writer) = writer.as_mut() else {
-            return Err(self.failure());
-        };
         let written = async {
-            writer.write_all(&line).await?;
-            writer.flush().await
+            let mut writer = self.writer.lock().await;
+            let Some(writer) = writer.as_mut() else {
+                return Err(self.failure());
+            };
+            // Half a message spoils whatever follows it, so a write given up on closes the
+            // connection.
+            let unfinished = self.halt.drop_guard_ref();
+            let written = async {
+                writer.write_all(&line).await?;
+                writer.flush().await
+            };
+            let written = written.await.map_err(|_| BackendError::Dropped);
+            unfinished.disarm();
+            written
         };
-        written.await.map_err(|_| BackendError::Dropped)
+        tokio::select! {
+            biased;
+            () = self.halt.cancelled() => Err(self.failure()),
+            written = tokio::time::timeout(self.call_timeout, written) => {
+                written.unwrap_or(Err(BackendError::TimedOut))
+            }
+        }
     }
 
     /// Sends a conversation's messages to `sender` until the returned number is let go of.
@@ -281,10 +298,16 @@ impl Connection {
     /// that is still there after a moment is killed.
     pub async fn stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
-        *self.writer.lock().await = None;
-        let child = lock(&self.child).take();
-        if let Some(mut child) = child
-            && tokio::time::timeout(STOP_WAIT, child.wait()).await.is_err()
+        let mut child = lock(&self.child).take();
+        let ended = async {
+            // A write the program never reads can hold the writer, so this is timed too.
+            *self.writer.lock().await = None;
+            if let Some(child) = &mut child {
+                let _ = child.wait().await;
+            }
+        };
+        if tokio::time::timeout(STOP_WAIT, ended).await.is_err()
+            && let Some(child) = &mut child
         {
             let _ = child.start_kill();
         }
@@ -403,5 +426,124 @@ impl Connection {
                     .await
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Stdio;
+
+    use super::*;
+
+    struct Quiet;
+
+    impl Listener for Quiet {
+        fn notification(&self, _method: &str, _params: &Value) {}
+        fn closed(&self, _asked: bool) {}
+    }
+
+    /// A real program that keeps running and never reads its input, and its process id.
+    fn deaf(call_timeout: Duration) -> (Arc<Connection>, u32) {
+        let mut child = tokio::process::Command::new("sleep")
+            .arg("30")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let id = child.id().unwrap();
+        let pipes = Pipes {
+            reader: Box::new(child.stdout.take().unwrap()),
+            writer: Box::new(child.stdin.take().unwrap()),
+            child: Some(child),
+        };
+        let protocol = Protocol {
+            who: "Codex".into(),
+            jsonrpc: false,
+            route_key: "threadId",
+            asked: &[],
+            refusal: |_| None,
+        };
+        let connection = Connection::start(pipes, call_timeout, Arc::new(Quiet), protocol);
+        (connection, id)
+    }
+
+    /// More than a pipe holds, as a message with an image is.
+    fn long() -> Value {
+        json!({ "input": "x".repeat(200_000) })
+    }
+
+    async fn gone(id: u32) -> bool {
+        for _ in 0..200 {
+            let alive = std::process::Command::new("kill")
+                .args(["-0", &id.to_string()])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success();
+            if !alive {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    }
+
+    async fn within<T>(limit: Duration, work: impl Future<Output = T>) -> T {
+        tokio::time::timeout(limit, work)
+            .await
+            .expect("it ends in time")
+    }
+
+    #[tokio::test]
+    async fn a_call_the_program_never_reads_runs_out_of_time_and_ends_the_connection() {
+        let (connection, program) = deaf(Duration::from_millis(200));
+        let waiting = connection.clone();
+        let behind = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            waiting.notify("turn/interrupt", None).await
+        });
+        let limit = Duration::from_secs(2);
+        let call = within(limit, connection.call("turn/start", long())).await;
+        assert!(matches!(
+            call,
+            Err(CallError::Failed(BackendError::TimedOut))
+        ));
+        assert!(
+            connection.is_closed(),
+            "half a message is no use to anything sent after it"
+        );
+        assert_eq!(
+            within(limit, behind).await.unwrap(),
+            Err(BackendError::Dropped)
+        );
+        assert!(gone(program).await);
+    }
+
+    #[tokio::test]
+    async fn a_call_let_go_of_halfway_through_its_message_ends_the_connection() {
+        let (connection, program) = deaf(Duration::from_secs(30));
+        let call = connection.call("turn/start", long());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), call)
+                .await
+                .is_err()
+        );
+        assert!(connection.is_closed());
+        assert!(gone(program).await);
+    }
+
+    #[tokio::test]
+    async fn stopping_ends_a_program_that_never_reads_the_message_being_written() {
+        let (connection, program) = deaf(Duration::from_secs(30));
+        let calling = connection.clone();
+        let call = tokio::spawn(async move { calling.call("turn/start", long()).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        within(STOP_WAIT * 2, connection.stop()).await;
+        assert!(gone(program).await);
+        assert!(matches!(
+            within(STOP_WAIT, call).await.unwrap(),
+            Err(CallError::Failed(BackendError::Dropped))
+        ));
     }
 }

@@ -20,6 +20,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
 
 pub use self::agents::{AGENTS, Agent, AgentView, OTHER, agent, agent_views, signed_out};
@@ -237,6 +238,8 @@ pub struct AcpBackend {
     stop_grace: Duration,
     capabilities: Capabilities,
     running: tokio::sync::Mutex<Option<Arc<Running>>>,
+    /// Set once the agent is stopped for good, which also ends a start still under way.
+    ended: CancellationToken,
     known: Arc<Mutex<Known>>,
     turns: Arc<Mutex<Turns>>,
     next_turn: AtomicU64,
@@ -260,6 +263,7 @@ impl AcpBackend {
                 usage: UsageSupport::Tokens,
             },
             running: tokio::sync::Mutex::new(None),
+            ended: CancellationToken::new(),
             known: Arc::new(Mutex::new(Known::default())),
             turns: Arc::new(Mutex::new(Turns::default())),
             next_turn: AtomicU64::new(1),
@@ -292,6 +296,9 @@ impl AcpBackend {
             lock(&self.known).found = Some(false);
             return Err(BackendError::InvalidRequest(self.not_found()));
         }
+        if self.ended.is_cancelled() {
+            return Err(BackendError::Dropped);
+        }
         let pipes = self.launcher.launch().await?;
         let watcher = Arc::new(Watcher {
             agent: self.log_id(),
@@ -309,7 +316,9 @@ impl AcpBackend {
                 "version": env!("CARGO_PKG_VERSION"),
             },
         });
-        let started = match connection.call("initialize", params).await {
+        let starting = connection.call("initialize", params);
+        let started = self.ended.run_until_cancelled(starting).await;
+        let started = match started.unwrap_or(Err(CallError::Failed(BackendError::Dropped))) {
             Ok(started) => started,
             Err(error) => {
                 connection.stop().await;
@@ -416,8 +425,9 @@ impl AcpBackend {
         }
     }
 
-    /// Stops the agent, as when Mosspit quits.
+    /// Stops the agent for good, as when Mosspit quits, even while it is starting.
     pub async fn shutdown(&self) {
+        self.ended.cancel();
         if let Some(running) = self.running.lock().await.take() {
             running.connection.stop().await;
         }

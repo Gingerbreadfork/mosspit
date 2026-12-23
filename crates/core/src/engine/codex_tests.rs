@@ -20,15 +20,12 @@ struct Rig {
     folders: tempfile::TempDir,
 }
 
-fn rig_on(store: Store, folders: tempfile::TempDir) -> Rig {
-    let (launcher, launches) = MemoryLauncher::new();
-    let starts = launcher.clone();
-    let sink = Arc::new(Collector::default());
+fn config(store: Store, folders: &tempfile::TempDir, launcher: Arc<dyn Launcher>) -> EngineConfig {
     let ticks = Arc::new(AtomicI64::new(1_000));
-    let engine = Engine::new(EngineConfig {
+    EngineConfig {
         store,
         keys: Arc::new(MemoryKeys::new()),
-        sink: sink.clone(),
+        sink: Arc::new(Collector::default()),
         clock: Arc::new(move || ticks.fetch_add(1, Ordering::Relaxed)),
         zone: Arc::new(|| jiff::tz::TimeZone::get("Australia/Melbourne").unwrap()),
         start_gap: Duration::from_millis(1),
@@ -41,12 +38,16 @@ fn rig_on(store: Store, folders: tempfile::TempDir) -> Rig {
         interview_timeout: Duration::from_secs(5),
         codex: CodexSetup {
             folders: folders.path().to_path_buf(),
-            launcher: Arc::new(move |_| starts.clone() as Arc<dyn Launcher>),
+            launcher: Arc::new(move |_| launcher.clone()),
         },
         acp: crate::engine::AcpSetup::off(),
         claude: crate::engine::ClaudeSetup::off(),
-    })
-    .unwrap();
+    }
+}
+
+fn rig_on(store: Store, folders: tempfile::TempDir) -> Rig {
+    let (launcher, launches) = MemoryLauncher::new();
+    let engine = Engine::new(config(store, &folders, launcher.clone())).unwrap();
     Rig {
         engine,
         launcher,
@@ -987,4 +988,50 @@ async fn an_edit_to_a_bot_reaches_codex_with_the_next_message() {
     let second = peer.expect("turn/start").await;
     assert_eq!(second["params"]["model"], "gpt-6-astra");
     assert_eq!(second["params"]["effort"], "low");
+}
+
+#[tokio::test]
+async fn quitting_ends_a_codex_that_is_still_starting() {
+    let mut rig = rig();
+    let engine = rig.engine.clone();
+    let status = tokio::spawn(async move { engine.codex_status("").await });
+    let mut peer = rig.launches.next().await;
+    peer.expect("initialize").await;
+    tokio::time::timeout(Duration::from_secs(1), rig.engine.shutdown())
+        .await
+        .expect("it doesn't wait for Codex to start");
+    assert!(peer.ended().await);
+    assert!(status.await.unwrap().is_err());
+}
+
+/// A Codex that never finishes being started.
+struct NeverStarts;
+
+#[async_trait::async_trait]
+impl Launcher for NeverStarts {
+    fn found(&self) -> bool {
+        true
+    }
+
+    async fn launch(&self) -> Result<crate::adapters::local::transport::Pipes, BackendError> {
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn quitting_goes_ahead_when_an_adapter_never_lets_go() {
+    let folders = tempfile::tempdir().unwrap();
+    let store = Store::open_in_memory().unwrap();
+    let engine = Engine::new(EngineConfig {
+        stop_timeout: Duration::from_millis(100),
+        ..config(store, &folders, Arc::new(NeverStarts))
+    })
+    .unwrap();
+    let asking = engine.clone();
+    let status = tokio::spawn(async move { asking.codex_status("").await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    tokio::time::timeout(Duration::from_secs(1), engine.shutdown())
+        .await
+        .expect("it gives up on Codex in time");
+    status.abort();
 }

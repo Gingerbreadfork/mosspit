@@ -609,6 +609,23 @@ async fn an_agent_that_cannot_load_starts_fresh_and_says_so() {
 }
 
 #[tokio::test]
+async fn stopping_the_agent_for_good_ends_one_that_is_still_starting() {
+    let mut rig = rig();
+    let submitted = rig.submit(request("hello", None, rig.folder.path()));
+    let mut peer = rig.launches.next().await;
+    peer.expect("initialize").await;
+    tokio::time::timeout(Duration::from_secs(1), rig.backend.shutdown())
+        .await
+        .expect("it doesn't wait for the agent to start");
+    assert!(peer.ended().await);
+    let refused = submitted.await.unwrap().err();
+    assert_eq!(refused, Some(BackendError::Dropped));
+    let again = rig.submit(request("hello", None, rig.folder.path()));
+    assert_eq!(again.await.unwrap().err(), Some(BackendError::Dropped));
+    assert!(!rig.launches.any(), "nothing starts it again");
+}
+
+#[tokio::test]
 async fn a_request_no_conversation_shows_is_cancelled_and_others_are_refused() {
     let mut rig = rig();
     let submitted = rig.submit(request("hello", None, rig.folder.path()));

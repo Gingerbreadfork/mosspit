@@ -282,8 +282,19 @@ impl Engine {
     /// Stops every Codex app server, every agent and every Claude Code process. Call when
     /// Mosspit quits.
     pub async fn shutdown(&self) {
-        self.shutdown_agents().await;
-        self.shutdown_claude().await;
+        // All at once and within a limit, so one that never ends holds up neither the others
+        // nor quitting.
+        let stopping = async {
+            tokio::join!(
+                self.shutdown_codex(),
+                self.shutdown_agents(),
+                self.shutdown_claude()
+            )
+        };
+        let _ = tokio::time::timeout(self.inner.stop_timeout, stopping).await;
+    }
+
+    async fn shutdown_codex(&self) {
         let running: Vec<Arc<CodexBackend>> = lock(&self.inner.codex).values().cloned().collect();
         for codex in running {
             codex.shutdown().await;

@@ -125,6 +125,12 @@ impl Peer {
             .is_err()
     }
 
+    /// Whether Mosspit has let go of the program, waiting for it.
+    pub async fn ended(&mut self) -> bool {
+        let line = tokio::time::timeout(WAIT, self.lines.next()).await;
+        matches!(line, Ok(Line::End))
+    }
+
     pub async fn send(&mut self, message: Value) {
         let mut line = serde_json::to_vec(&message).unwrap();
         line.push(b'\n');

@@ -1559,6 +1559,22 @@ async fn codex_dying_mid_turn_ends_it_and_the_next_turn_starts_it_again() {
 }
 
 #[tokio::test]
+async fn stopping_codex_for_good_ends_one_that_is_still_starting() {
+    let mut rig = rig();
+    let backend = rig.backend.clone();
+    let status = tokio::spawn(async move { backend.status().await });
+    let mut peer = rig.launches.next().await;
+    peer.expect("initialize").await;
+    tokio::time::timeout(Duration::from_secs(1), rig.backend.shutdown())
+        .await
+        .expect("it doesn't wait for Codex to start");
+    assert!(peer.ended().await);
+    assert_eq!(status.await.unwrap(), Err(BackendError::Dropped));
+    assert_eq!(rig.backend.status().await, Err(BackendError::Dropped));
+    assert!(!rig.launches.any(), "nothing starts it again");
+}
+
+#[tokio::test]
 async fn a_line_over_the_limit_stops_codex_and_says_so() {
     let mut rig = rig();
     let (mut peer, mut turn) = turn_on(&mut rig, Access::Read).await;
