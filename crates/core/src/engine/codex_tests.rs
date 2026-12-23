@@ -1,6 +1,7 @@
 //! A bot on the person's ChatGPT subscription goes through the engine's ordinary loop, with
 //! Codex's app server played in memory.
 
+use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::AtomicI64;
 
 use serde_json::{Value, json};
@@ -9,6 +10,7 @@ use super::tests::{Collector, noted};
 use super::*;
 use crate::adapters::codex::memory::{Launches, MemoryLauncher, Peer};
 use crate::adapters::codex::{Access, Launcher};
+use crate::adapters::local::command::ApprovedCommand;
 use crate::keys::MemoryKeys;
 use crate::schedule::{CatchUp, Repeat, TimeOfDay};
 use crate::thread::ThreadItem;
@@ -714,6 +716,70 @@ async fn a_backend_is_not_saved_when_codex_cannot_be_found() {
     );
     assert!(rig.engine.backends().unwrap().is_empty());
     assert!(!rig.launches.any());
+}
+
+/// Allows a copy of Codex in `dir`, which is never started, and returns its path.
+fn another_codex(engine: &Engine, dir: &std::path::Path) -> String {
+    let path = dir.join("codex");
+    std::fs::write(&path, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = path.to_str().unwrap().to_owned();
+    let typed = engine
+        .command_to_approve(BackendKind::Codex, "", &path)
+        .unwrap()
+        .unwrap();
+    engine.approve(ApprovedCommand::allowed_by_person(typed));
+    path
+}
+
+#[tokio::test]
+async fn a_codex_the_dialog_stopped_while_it_was_being_saved_is_started_again_when_needed() {
+    let mut rig = rig();
+    let engine = rig.engine.clone();
+    let added = tokio::spawn(async move {
+        engine
+            .add_backend(NewBackend {
+                kind: BackendKind::Codex,
+                label: "ChatGPT".into(),
+                base_url: String::new(),
+                key: None,
+                agent: String::new(),
+            })
+            .await
+    });
+    let mut stopped = rig.launches.next().await;
+    stopped.start().await;
+    let read = stopped.expect("account/read").await;
+    stopped
+        .reply(&read, json!({ "account": { "type": "chatgpt" } }))
+        .await;
+    stopped.expect("account/rateLimits/read").await;
+
+    // The person types another path before the save is through.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let path = another_codex(&rig.engine, elsewhere.path());
+    let check = |path: String| {
+        let engine = rig.engine.clone();
+        tokio::spawn(async move { engine.codex_status(&path).await })
+    };
+    let looked = check(path.clone());
+    let mut other = rig.launches.next().await;
+    signed_in(&mut other).await;
+    assert!(looked.await.unwrap().unwrap().signed_in);
+    assert!(stopped.ended().await);
+    let backend = added.await.unwrap().unwrap();
+
+    let bot = rig.bot(&backend, CodexSettings::default());
+    rig.engine.send(&bot.conversation, "Go.").await.unwrap();
+    let mut peer = rig.launches.next().await;
+    peer.start().await;
+    begin(&mut peer, "thread-1", "turn-1").await;
+
+    // The Codex at the other path is still the dialog's.
+    let looked = check(path);
+    let read = other.expect("account/read").await;
+    other.reply(&read, json!({ "account": null })).await;
+    assert!(looked.await.unwrap().unwrap().found);
 }
 
 #[tokio::test]

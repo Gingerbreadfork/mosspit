@@ -255,6 +255,53 @@ async fn a_named_agent_where_the_person_said_needs_allowing_and_one_found_as_usu
 }
 
 #[tokio::test]
+async fn an_agent_the_dialog_stopped_while_it_was_being_saved_is_started_again_when_needed() {
+    let mut rig = rig();
+    let engine = rig.engine.clone();
+    let added = tokio::spawn(async move { engine.add_backend(new_backend("opencode", "")).await });
+    let mut stopped = rig.launches.next().await;
+    let call = stopped.expect("initialize").await;
+    stopped
+        .reply(
+            &call,
+            json!({ "protocolVersion": 1,
+                "agentCapabilities": { "sessionCapabilities": { "delete": {} } } }),
+        )
+        .await;
+    stopped.new_session("check").await;
+    stopped.expect("session/delete").await;
+
+    // The person looks at another agent before the save is through.
+    let check = || {
+        let engine = rig.engine.clone();
+        tokio::spawn(async move { engine.acp_status("qwen", "", "").await })
+    };
+    let looked = check();
+    let mut other = rig.launches.next().await;
+    other.start_agent(true).await;
+    other.new_session("look").await;
+    looked.await.unwrap().unwrap();
+    assert!(stopped.ended().await);
+    let backend = added.await.unwrap().unwrap();
+
+    let bot = rig.bot(&backend, AgentSettings::default());
+    rig.engine.send(&bot.conversation, "Go.").await.unwrap();
+    let mut peer = rig.launches.next().await;
+    peer.start_agent(true).await;
+    peer.new_session("s1").await;
+    peer.expect("session/prompt").await;
+    assert_eq!(
+        *lock(&rig.started),
+        ["usual opencode", "usual qwen", "usual opencode"]
+    );
+
+    // The other agent is still the dialog's.
+    let looked = check();
+    other.new_session("look again").await;
+    looked.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn a_path_for_codex_the_person_typed_runs_only_once_allowed() {
     let rig = rig();
     let given = program(rig.work.path(), "codex");

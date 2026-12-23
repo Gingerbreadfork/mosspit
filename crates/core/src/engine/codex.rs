@@ -172,9 +172,17 @@ impl Engine {
             command,
         };
         self.inner.store.save_backend(&record)?;
-        // The app server the dialog started carries on as the backend's own.
-        *self.inner.setup_codex.lock().await = None;
-        lock(&self.inner.codex).insert(id.clone(), codex);
+        // The app server the dialog started carries on as the backend's own, unless the dialog
+        // has stopped it to look at another path. It is only stopped under this lock.
+        let mut setup = self.inner.setup_codex.lock().await;
+        if setup
+            .as_ref()
+            .is_some_and(|(_, kept)| Arc::ptr_eq(kept, &codex))
+        {
+            *setup = None;
+            lock(&self.inner.codex).insert(id.clone(), codex);
+        }
+        drop(setup);
         log::backend_added(&id, BackendKind::Codex, log::Endpoint::of(""));
         self.emit_backends();
         Ok(self.backend_view(&record))

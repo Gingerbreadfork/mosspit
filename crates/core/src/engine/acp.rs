@@ -199,9 +199,17 @@ impl Engine {
             command,
         };
         self.inner.store.save_backend(&record)?;
-        // The agent the dialog started carries on as the backend's own.
-        *self.inner.setup_acp.lock().await = None;
-        lock(&self.inner.acp).insert(id.clone(), backend);
+        // The agent the dialog started carries on as the backend's own, unless the dialog has
+        // stopped it to look at another. It is only stopped under this lock.
+        let mut setup = self.inner.setup_acp.lock().await;
+        if setup
+            .as_ref()
+            .is_some_and(|(_, kept)| Arc::ptr_eq(kept, &backend))
+        {
+            *setup = None;
+            lock(&self.inner.acp).insert(id.clone(), backend);
+        }
+        drop(setup);
         log::backend_added(&id, BackendKind::Acp, log::Endpoint::of(""));
         self.emit_backends();
         Ok(self.backend_view(&record))
