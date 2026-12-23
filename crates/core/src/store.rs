@@ -553,6 +553,22 @@ impl ProfileLock {
     }
 }
 
+/// The connection while an event is written. Dropping it makes later writes wait for the disk
+/// again.
+struct EventConn<'a> {
+    conn: MutexGuard<'a, Connection>,
+    streamed: bool,
+}
+
+impl Drop for EventConn<'_> {
+    fn drop(&mut self) {
+        if self.streamed {
+            // SQLite refuses this only inside a transaction, and the write's has ended by now.
+            let _ = self.conn.pragma_update(None, "synchronous", "FULL");
+        }
+    }
+}
+
 impl Store {
     /// Opens or creates the database file and brings its schema up to date.
     /// A file made by a newer version of the app is refused and left untouched. Before an
@@ -591,6 +607,25 @@ impl Store {
         // A panic while holding the lock leaves no half-done write: an open
         // transaction rolls back when it is dropped during the unwind.
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The connection for writing `event`. A streamed piece can be lost in a power cut without
+    /// harm, so it doesn't wait for the disk. The next write that does wait takes it along.
+    fn conn_for(&self, event: &BackendEvent) -> Result<EventConn<'_>, StoreError> {
+        let streamed = matches!(
+            event,
+            BackendEvent::Text { .. }
+                | BackendEvent::Reasoning { .. }
+                | BackendEvent::ToolProgress { .. }
+        );
+        let held = EventConn {
+            conn: self.conn(),
+            streamed,
+        };
+        if streamed {
+            held.conn.pragma_update(None, "synchronous", "NORMAL")?;
+        }
+        Ok(held)
     }
 
     // Backends
@@ -984,8 +1019,10 @@ impl Store {
         event: &BackendEvent,
         at_ms: i64,
     ) -> Result<u64, StoreError> {
-        let mut conn = self.conn();
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut held = self.conn_for(event)?;
+        let tx = held
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let seq = append(&tx, session, remote_seq, event, at_ms)?;
         tx.commit()?;
         Ok(seq)
@@ -1001,8 +1038,10 @@ impl Store {
         cursor: u64,
     ) -> Result<u64, StoreError> {
         let cursor = i64::try_from(cursor)?;
-        let mut conn = self.conn();
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut held = self.conn_for(event)?;
+        let tx = held
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let seq = append(&tx, session, None, event, at_ms)?;
         tx.execute(
             "UPDATE open_turns SET cursor = ?2 WHERE session = ?1",

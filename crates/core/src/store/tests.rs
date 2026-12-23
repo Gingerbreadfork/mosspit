@@ -2499,3 +2499,117 @@ fn a_new_bot_can_start_in_a_group() {
         Err(StoreError::NotFound(_))
     ));
 }
+
+/// The setting every event is written with: 1 is NORMAL and 2 is FULL.
+fn sync_levels(store: &Store) -> Vec<(String, i64)> {
+    let conn = store.conn();
+    let mut stmt = conn
+        .prepare("SELECT event, level FROM temp.noted ORDER BY rowid")
+        .unwrap();
+    stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+fn sync_now(store: &Store) -> i64 {
+    store
+        .conn()
+        .pragma_query_value(None, "synchronous", |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn only_streamed_pieces_are_written_without_waiting_for_the_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("mosspit.db")).unwrap();
+    store.save_backend(&backend("b1", "Local")).unwrap();
+    store.save_session(&session("s1", "b1", 100)).unwrap();
+    store.open_turn(&sid("s1"), &TurnId::new("t1")).unwrap();
+    store
+        .conn()
+        .execute_batch(
+            "CREATE TEMP TABLE noted (event TEXT, level INTEGER);
+             CREATE TEMP TRIGGER note AFTER INSERT ON main.events BEGIN
+                INSERT INTO noted
+                    SELECT json_extract(NEW.event, '$.type'), synchronous FROM pragma_synchronous;
+             END;",
+        )
+        .unwrap();
+    let progress = BackendEvent::ToolProgress {
+        id: ToolCallId::new("call"),
+        output: "line".to_owned(),
+    };
+    let reasoning = BackendEvent::Reasoning {
+        delta: "hm".to_owned(),
+    };
+    let started = BackendEvent::ToolStarted {
+        id: ToolCallId::new("call"),
+        name: "shell".to_owned(),
+        input: "ls".to_owned(),
+    };
+    let ended = BackendEvent::TurnEnded {
+        reason: EndReason::Completed,
+    };
+
+    for event in [&text("a"), &reasoning, &progress, &started, &ended] {
+        store.append_event(&sid("s1"), None, event, 1).unwrap();
+        assert_eq!(sync_now(&store), 2);
+    }
+    for (cursor, event) in [(1, &text("b")), (2, &started)] {
+        store
+            .append_turn_event(&sid("s1"), event, 1, cursor)
+            .unwrap();
+        assert_eq!(sync_now(&store), 2);
+    }
+
+    let levels = sync_levels(&store);
+    let levels: Vec<(&str, i64)> = levels.iter().map(|(e, l)| (e.as_str(), *l)).collect();
+    assert_eq!(
+        levels,
+        [
+            ("text", 1),
+            ("reasoning", 1),
+            ("tool_progress", 1),
+            ("tool_started", 2),
+            ("turn_ended", 2),
+            ("text", 1),
+            ("tool_started", 2),
+        ]
+    );
+}
+
+#[test]
+fn a_piece_that_cannot_be_written_leaves_later_writes_waiting_for_the_disk() {
+    let store = store_with_sessions();
+    let lost = store.append_event(&sid("nope"), None, &text("a"), 1);
+    assert!(matches!(lost, Err(StoreError::NotFound(_))));
+    assert_eq!(sync_now(&store), 2);
+}
+
+#[test]
+fn a_piece_that_cannot_be_written_leaves_its_turns_cursor_where_it_was() {
+    let store = store_with_sessions();
+    store.open_turn(&sid("s1"), &TurnId::new("t1")).unwrap();
+    store
+        .append_turn_event(&sid("s1"), &text("a"), 1, 4)
+        .unwrap();
+    store
+        .conn()
+        .execute_batch(
+            "CREATE TEMP TRIGGER refuse BEFORE UPDATE ON main.open_turns
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+
+    assert!(
+        store
+            .append_turn_event(&sid("s1"), &text("b"), 1, 5)
+            .is_err()
+    );
+
+    let open = store.open_turn_of(&sid("s1")).unwrap().unwrap();
+    assert_eq!(open.cursor, Some(4));
+    assert_eq!(store.events_after(&sid("s1"), 0, 10).unwrap().len(), 1);
+    assert_eq!(sync_now(&store), 2);
+}
