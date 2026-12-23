@@ -514,6 +514,59 @@ async fn a_stop_returns_the_persons_messages_but_never_a_bots() {
 }
 
 #[tokio::test]
+async fn a_turn_that_fails_is_announced_although_a_bot_s_message_starts_the_next() {
+    let rig = rig();
+    let bots = reed_and_fern(&rig, 1, 2);
+    let fern = rig.bot_of(&bots.fern);
+    rig.engine.send(&bots.fern, "Draft it").await.unwrap();
+    bots.fern_feeds[0].send(at(0, text("Working"))).unwrap();
+    rig.wait_for_text(&bots.fern, "Bot: Working").await;
+    rig.engine
+        .send(&bots.reed, "Ask @Fern after")
+        .await
+        .unwrap();
+    answer(&bots.reed_feeds[0], POEM);
+    until("the held pass", || !rig.passes(&bots.reed).is_empty()).await;
+
+    let failed = BackendEvent::Error {
+        message: "The model fell over.".into(),
+        code: None,
+    };
+    bots.fern_feeds[0].send(at(1, failed)).unwrap();
+    until("the message's turn", || sent(&bots.fern_stub).len() == 2).await;
+    answer(&bots.fern_feeds[1], "Tightened.");
+    rig.wait_for(&bots.fern, RunState::Done).await;
+    settle().await;
+
+    let moments: Vec<Moment> = rig
+        .sink
+        .moments()
+        .into_iter()
+        .filter(|moment| moment.bot() == &fern)
+        .collect();
+    // The next turn starts quietly, since a start takes the notification of the failure down.
+    assert_eq!(
+        moments,
+        [
+            Moment::TurnStarted { bot: fern.clone() },
+            Moment::Stuck {
+                bot: fern.clone(),
+                name: "Fern".into(),
+                message: "The model fell over.".into(),
+                schedule: None,
+            },
+            Moment::TurnEnded {
+                bot: fern,
+                name: "Fern".into(),
+                reason: EndReason::Completed,
+                reply: "Tightened.".into(),
+                schedule: None,
+            },
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_passed_message_leaves_the_draft_and_its_attachments_alone() {
     let rig = rig();
     let bots = reed_and_fern(&rig, 1, 1);

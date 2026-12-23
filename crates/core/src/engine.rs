@@ -363,8 +363,8 @@ struct Live {
     steer: Option<bool>,
     /// Set when a turn ended normally with messages waiting, which start the next turn.
     carry: bool,
-    /// The first message of the turns whose end went unannounced because the next turn
-    /// started straight after.
+    /// Where the reply of the next announcement starts, while one turn follows straight on
+    /// from another. The turn that follows starts quietly.
     unannounced: Option<u64>,
     /// Held while a message goes to the run and while the run's end is taken in, so the
     /// two never cross.
@@ -3021,8 +3021,8 @@ impl Engine {
                 .as_ref()
                 .filter(|_| ended)
                 .and_then(|_| run_outcome(event, asked_to_stop));
-            if ended && !state.carry {
-                state.unannounced = None;
+            if ended && !carries_on_well(state, event, asked_to_stop) {
+                state.unannounced = state.carry.then_some(seq + 1);
             }
             // Sent under the lock, so updates reach the UI in the order they happened.
             if !patches.is_empty() {
@@ -3169,14 +3169,7 @@ impl Engine {
         if state.waiting.is_empty() {
             return Ok((None, false));
         }
-        let normal = !asked_to_stop
-            && matches!(
-                event,
-                BackendEvent::TurnEnded {
-                    reason: EndReason::Completed
-                }
-            );
-        if !normal {
+        if !ended_well(event, asked_to_stop) {
             let returned = self.return_waiting(session, state)?;
             state.carry = !state.waiting.is_empty();
             return Ok((returned, state.carry));
@@ -3672,6 +3665,7 @@ impl Engine {
                 Ok(backend) => engine.carry_on(&session, &backend),
                 Err(_) => {
                     if let Some(state) = lock(&engine.inner.live).get_mut(&session) {
+                        state.unannounced = None;
                         state.carry = false;
                     }
                 }
@@ -4672,8 +4666,8 @@ fn moments_of(
             schedule: schedule(),
         });
     }
-    // The next turn starts straight away, so the bot is still working.
-    if ended && !state.carry {
+    // After a turn that ended well the next starts straight away, so the bot is still working.
+    if ended && !carries_on_well(state, event, asked_to_stop) {
         let from = state
             .unannounced
             .or_else(|| state.thread.last_turn().map(|turn| turn.start))
@@ -4706,6 +4700,22 @@ fn moments_of(
         }
     }
     moments
+}
+
+/// Whether an event ends a turn normally, with nobody having asked it to stop.
+fn ended_well(event: &BackendEvent, asked_to_stop: bool) -> bool {
+    !asked_to_stop
+        && matches!(
+            event,
+            BackendEvent::TurnEnded {
+                reason: EndReason::Completed
+            }
+        )
+}
+
+/// Whether a turn ended normally with messages waiting, which start the next turn.
+fn carries_on_well(state: &Live, event: &BackendEvent, asked_to_stop: bool) -> bool {
+    state.carry && ended_well(event, asked_to_stop)
 }
 
 /// How a run's turn that has just ended came out, with the error when it ended stuck.

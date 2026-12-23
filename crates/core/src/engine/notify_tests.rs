@@ -10,7 +10,7 @@ use crate::testkit::{FakeServer, Reply, Step};
 const RUN: &str = "run_notify";
 
 impl Collector {
-    fn moments(&self) -> Vec<Moment> {
+    pub(super) fn moments(&self) -> Vec<Moment> {
         lock(&self.updates)
             .iter()
             .filter_map(|update| match update {
