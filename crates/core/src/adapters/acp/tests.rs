@@ -316,23 +316,37 @@ async fn stop_sends_cancel_and_the_turn_ends_as_stopped() {
     );
 }
 
+/// A request from a bot with its own choice of options.
+fn choosing(
+    text: &str,
+    session: Option<&str>,
+    folder: &std::path::Path,
+    options: &[(&str, &str)],
+) -> TurnRequest {
+    let mut request = request(text, session, folder);
+    request.agent.as_mut().unwrap().options = options
+        .iter()
+        .map(|(id, value)| ((*id).to_owned(), (*value).to_owned()))
+        .collect();
+    request
+}
+
+/// What the bot in the second recording chose. The agent offers no such effort, so that is
+/// never sent.
+const SECOND_CHOICE: &[(&str, &str)] = &[
+    ("model", "opencode/seaglass-alpha-free"),
+    ("effort", "turbo"),
+];
+
 /// Plays the second recording through its first turn, with the agent's model first set to
 /// another so Mosspit has to set the bot's.
 async fn second_through_first_turn(rig: &mut Rig, replay: &mut Replay) -> Peer {
-    let mut chosen = request(
+    let submitted = rig.submit(choosing(
         "Run the command `ls -la` in the current folder and tell me in one sentence what is there.",
         None,
         rig.folder.path(),
-    );
-    chosen.agent.as_mut().unwrap().options = BTreeMap::from([
-        (
-            "model".to_owned(),
-            "opencode/seaglass-alpha-free".to_owned(),
-        ),
-        // Not one the agent offers, so it is never sent.
-        ("effort".to_owned(), "turbo".to_owned()),
-    ]);
-    let submitted = rig.submit(chosen);
+        SECOND_CHOICE,
+    ));
     let mut peer = rig.launches.next().await;
     replay.play(&mut peer, 1..=3).await;
     let mut answer = replay.line(4).clone();
@@ -413,7 +427,12 @@ async fn a_refused_edit_shows_its_diff_and_is_not_made() {
     let mut replay = Replay::new(SECOND, rig.folder.path());
     let mut peer = second_through_first_turn(&mut rig, &mut replay).await;
 
-    let edit = rig.submit(request("note", Some(SECOND_SESSION), rig.folder.path()));
+    let edit = rig.submit(choosing(
+        "note",
+        Some(SECOND_SESSION),
+        rig.folder.path(),
+        SECOND_CHOICE,
+    ));
     replay.play(&mut peer, 27..=27).await;
     let mut turn = edit.await.unwrap().unwrap();
     replay.play(&mut peer, 28..=57).await;
@@ -471,7 +490,12 @@ async fn a_second_prompt_is_never_sent_and_a_restart_loads_the_session() {
     let mut rig = rig();
     let mut replay = Replay::new(SECOND, rig.folder.path());
     let mut peer = second_through_first_turn(&mut rig, &mut replay).await;
-    let edit = rig.submit(request("note", Some(SECOND_SESSION), rig.folder.path()));
+    let edit = rig.submit(choosing(
+        "note",
+        Some(SECOND_SESSION),
+        rig.folder.path(),
+        SECOND_CHOICE,
+    ));
     replay.play(&mut peer, 27..=57).await;
     let mut turn = edit.await.unwrap().unwrap();
     let opened = until(&mut turn, |event| {
@@ -488,7 +512,12 @@ async fn a_second_prompt_is_never_sent_and_a_restart_loads_the_session() {
     replay.play(&mut peer, 58..=61).await;
     until(&mut turn, ended).await;
 
-    let counting = rig.submit(request("count", Some(SECOND_SESSION), rig.folder.path()));
+    let counting = rig.submit(choosing(
+        "count",
+        Some(SECOND_SESSION),
+        rig.folder.path(),
+        SECOND_CHOICE,
+    ));
     replay.play(&mut peer, 62..=62).await;
     let mut turn = counting.await.unwrap().unwrap();
     replay.play(&mut peer, 63..=75).await;
@@ -606,6 +635,122 @@ async fn an_agent_that_cannot_load_starts_fresh_and_says_so() {
     peer.end_turn(&call, "end_turn").await;
     let events = until(&mut turn, ended).await;
     assert_eq!(events[0], BackendEvent::StartedFresh);
+}
+
+/// Ends the prompt the agent is sent next, returning the turn's session and its events.
+async fn next_turn(
+    peer: &mut Peer,
+    submitted: tokio::task::JoinHandle<Result<Turn, BackendError>>,
+) -> (SessionId, Vec<BackendEvent>) {
+    let call = peer.expect("session/prompt").await;
+    let mut turn = submitted.await.unwrap().unwrap();
+    peer.end_turn(&call, "end_turn").await;
+    let events = until(&mut turn, ended).await;
+    (turn.session.unwrap(), events)
+}
+
+#[tokio::test]
+async fn a_changed_folder_opens_the_session_again_in_the_new_one() {
+    let mut rig = rig();
+    let folder = tempfile::tempdir().unwrap();
+    let first = rig.submit(request("one", None, rig.folder.path()));
+    let mut peer = rig.launches.next().await;
+    peer.start_agent(true).await;
+    peer.new_session("s1").await;
+    next_turn(&mut peer, first).await;
+
+    let moved = rig.submit(request("two", Some("s1"), folder.path()));
+    let load = peer.expect("session/load").await;
+    assert_eq!(
+        load["params"],
+        json!({ "sessionId": "s1", "cwd": folder.path(), "mcpServers": [] })
+    );
+    peer.say("s1", "played back").await;
+    peer.reply(
+        &load,
+        json!({ "configOptions": options("opencode/big-pickle") }),
+    )
+    .await;
+    let (session, events) = next_turn(&mut peer, moved).await;
+    assert_eq!(session, SessionId::new("s1"));
+    assert_eq!(text(&events), "");
+    assert!(!events.contains(&BackendEvent::StartedFresh));
+
+    let same = rig.submit(request("three", Some("s1"), folder.path()));
+    next_turn(&mut peer, same).await;
+}
+
+#[tokio::test]
+async fn a_changed_folder_starts_fresh_with_an_agent_that_cannot_load() {
+    let mut rig = rig();
+    let folder = tempfile::tempdir().unwrap();
+    let first = rig.submit(request("one", None, rig.folder.path()));
+    let mut peer = rig.launches.next().await;
+    peer.start_agent(false).await;
+    peer.new_session("s1").await;
+    next_turn(&mut peer, first).await;
+
+    let moved = rig.submit(request("two", Some("s1"), folder.path()));
+    let call = peer.new_session("s2").await;
+    assert_eq!(call["params"]["cwd"], json!(folder.path()));
+    let (session, events) = next_turn(&mut peer, moved).await;
+    assert_eq!(session, SessionId::new("s2"));
+    assert_eq!(events[0], BackendEvent::StartedFresh);
+}
+
+/// Answers the option set next, checking which it is, with `model` as the session's model.
+async fn option_set(peer: &mut Peer, id: &str, value: &str, model: &str, effort: &str) {
+    let call = peer.expect("session/set_config_option").await;
+    assert_eq!(
+        call["params"],
+        json!({ "sessionId": "s1", "configId": id, "value": value })
+    );
+    let mut options = options(model);
+    options[1]["currentValue"] = json!(effort);
+    peer.reply(&call, json!({ "configOptions": options })).await;
+}
+
+#[tokio::test]
+async fn an_option_the_bot_no_longer_chooses_goes_back_to_what_a_new_session_had() {
+    let (pickle, seaglass) = ("opencode/big-pickle", "opencode/seaglass-alpha-free");
+    let mut rig = rig();
+    let both = [("effort", "high"), ("model", seaglass)];
+    let first = rig.submit(choosing("one", None, rig.folder.path(), &both));
+    let mut peer = rig.launches.next().await;
+    peer.start_agent(true).await;
+    peer.new_session("s1").await;
+    option_set(&mut peer, "effort", "high", pickle, "high").await;
+    option_set(&mut peer, "model", seaglass, seaglass, "high").await;
+    next_turn(&mut peer, first).await;
+
+    let effort_only = rig.submit(choosing("two", Some("s1"), rig.folder.path(), &both[..1]));
+    option_set(&mut peer, "model", pickle, pickle, "high").await;
+    next_turn(&mut peer, effort_only).await;
+
+    let neither = rig.submit(request("three", Some("s1"), rig.folder.path()));
+    option_set(&mut peer, "effort", "default", pickle, "default").await;
+    next_turn(&mut peer, neither).await;
+
+    let settled = rig.submit(request("four", Some("s1"), rig.folder.path()));
+    next_turn(&mut peer, settled).await;
+}
+
+#[tokio::test]
+async fn an_option_whose_first_value_is_not_known_is_left_alone() {
+    let mut rig = rig();
+    let choice = [("effort", "high")];
+    let first = rig.submit(choosing("one", Some("s1"), rig.folder.path(), &choice));
+    let mut peer = rig.launches.next().await;
+    peer.start_agent(true).await;
+    let model = "opencode/big-pickle";
+    let load = peer.expect("session/load").await;
+    peer.reply(&load, json!({ "configOptions": options(model) }))
+        .await;
+    option_set(&mut peer, "effort", "high", model, "high").await;
+    next_turn(&mut peer, first).await;
+
+    let neither = rig.submit(request("two", Some("s1"), rig.folder.path()));
+    next_turn(&mut peer, neither).await;
 }
 
 #[tokio::test]

@@ -10,7 +10,7 @@ pub mod memory;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -186,11 +186,30 @@ pub struct AgentRun {
 #[derive(Default)]
 struct SessionState {
     options: Vec<AgentOption>,
+    /// Each option's value when the session was new, by its id. Empty for a loaded session.
+    defaults: BTreeMap<String, String>,
+    /// The options set to the bot's choice here, by their ids.
+    set: BTreeSet<String>,
+    /// The folder the session was opened in.
+    folder: PathBuf,
     /// The note from Mosspit last sent in this session.
     told: Option<String>,
     busy: bool,
     /// The cost the agent last reported for the whole session, when known.
     spent: Option<f64>,
+}
+
+impl SessionState {
+    /// The options the bot no longer chooses, in the agent's order, with the value each had
+    /// when the session was new.
+    fn dropped(&self, chosen: &BTreeMap<String, String>) -> Vec<(String, String)> {
+        self.options
+            .iter()
+            .filter(|option| self.set.contains(&option.id) && !chosen.contains_key(&option.id))
+            .filter_map(|option| self.defaults.get_key_value(&option.id))
+            .map(|(id, value)| (id.clone(), value.clone()))
+            .collect()
+    }
 }
 
 /// One running agent and what it said of itself.
@@ -458,6 +477,11 @@ impl AcpBackend {
         running.connection.mark_loaded(&session);
         running.session(&session, |state| {
             state.options = options.clone();
+            state.defaults = options
+                .iter()
+                .map(|option| (option.id.clone(), option.current.clone()))
+                .collect();
+            state.folder = folder.to_path_buf();
             state.spent = Some(0.0);
         });
         Ok((session, options))
@@ -475,8 +499,8 @@ impl AcpBackend {
         }
     }
 
-    /// The session a turn goes to, and whether it is a new one standing in for a session the
-    /// agent could not load.
+    /// The session a turn goes to, opened in the bot's folder, and whether it is a new one
+    /// standing in for a session the agent could not load.
     async fn session_for(
         &self,
         running: &Running,
@@ -487,7 +511,10 @@ impl AcpBackend {
             return Ok((self.new_session(running, &run.folder).await?.0, false));
         };
         let session = session.as_str();
-        if running.connection.is_loaded(session) {
+        // Only opening a session names its folder, so one in another folder is loaded again.
+        if running.connection.is_loaded(session)
+            && running.session(session, |state| state.folder == run.folder)
+        {
             return Ok((session.to_owned(), false));
         }
         if !running.load {
@@ -498,7 +525,10 @@ impl AcpBackend {
         match running.connection.call("session/load", params).await {
             Ok(answer) => {
                 running.connection.mark_loaded(session);
-                running.session(session, |state| state.options = read_options(&answer));
+                running.session(session, |state| {
+                    state.options = read_options(&answer);
+                    state.folder = run.folder.clone();
+                });
                 Ok((session.to_owned(), false))
             }
             Err(CallError::Refused(error)) if error.code == AUTH_REQUIRED => {
@@ -512,15 +542,17 @@ impl AcpBackend {
         }
     }
 
-    /// Sets each option the bot chose that the session doesn't have yet. Only a value the
-    /// agent offers is ever sent.
+    /// Sets each option the bot chose that the session doesn't have yet, and puts back each one
+    /// it no longer chooses. Only a value the agent offers is ever sent.
     async fn apply_options(
         &self,
         running: &Running,
         session: &str,
         chosen: &BTreeMap<String, String>,
     ) -> Result<(), BackendError> {
-        for (id, value) in chosen {
+        let dropped = running.session(session, |state| state.dropped(chosen));
+        let dropped = dropped.iter().map(|(id, value)| (id, value));
+        for (id, value) in dropped.chain(chosen) {
             let wanted = running.session(session, |state| {
                 state.options.iter().any(|option| {
                     option.id == *id
@@ -537,10 +569,24 @@ impl AcpBackend {
                 .call("session/set_config_option", params)
                 .await?;
             let options = read_options(&answer);
-            if !options.is_empty() {
-                running.session(session, |state| state.options = options);
-            }
+            running.session(session, |state| {
+                if !options.is_empty() {
+                    state.options = options;
+                }
+                if chosen.contains_key(id) {
+                    state.set.insert(id.clone());
+                }
+            });
         }
+        // An option back at its first value is the agent's own to change again.
+        running.session(session, |state| {
+            for option in &state.options {
+                let back = state.defaults.get(&option.id) == Some(&option.current);
+                if back && !chosen.contains_key(&option.id) {
+                    state.set.remove(&option.id);
+                }
+            }
+        });
         Ok(())
     }
 
