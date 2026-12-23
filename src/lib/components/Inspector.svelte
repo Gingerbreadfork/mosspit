@@ -167,8 +167,10 @@
 		};
 	});
 
+	// The row is a new object whenever any bot changes, so only another id folds the instructions.
+	const botId = $derived(bot.id);
 	$effect(() => {
-		void bot.id;
+		void botId;
 		showAll = false;
 	});
 

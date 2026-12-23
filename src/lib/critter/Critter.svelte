@@ -62,13 +62,17 @@
 
 	let { name, mood, size = 22, ring, accessory, label, bot, lively = false }: Props = $props();
 
+	// A bot's row is a new object whenever any bot changes. These change only when its own look or id does.
+	const look = $derived(name);
+	const id = $derived(bot);
+
 	const gradientId = `mb-${++copies}`;
 	const r = $derived(Math.round(size * 0.4));
 	const half = $derived(size / 2);
 	const parts = $derived(bot !== undefined || lively);
 	const ringColour = $derived(ring ?? (theme.ring || undefined));
 	const smooth = $derived(motion.choice !== 'steps');
-	const svg = $derived(smooth ? '' : markup(name, r, mood, ringColour, accessory, parts).replaceAll(GRADIENT_ID, gradientId));
+	const svg = $derived(smooth ? '' : markup(look, r, mood, ringColour, accessory, parts).replaceAll(GRADIENT_ID, gradientId));
 	const has = $derived({
 		'--lid': svg.includes('mb-eye'),
 		'--gaze': svg.includes('mb-gaze'),
@@ -83,7 +87,7 @@
 		const node = element;
 		if (smooth || !node || !(parts || mood === 'thinking' || mood === 'grinding')) return;
 		return join({
-			id: bot,
+			id,
 			lively,
 			size,
 			mood: () => mood,
@@ -103,10 +107,10 @@
 	const pieces = $derived.by((): Layers | null => {
 		if (!smooth) return null;
 		if (parts) {
-			const l = layered(name, r, mood, ringColour, accessory);
+			const l = layered(look, r, mood, ringColour, accessory);
 			return { ...l, body: l.body.replaceAll(GRADIENT_ID, gradientId) };
 		}
-		const body = markup(name, r, mood, ringColour, accessory).replaceAll(GRADIENT_ID, gradientId);
+		const body = markup(look, r, mood, ringColour, accessory).replaceAll(GRADIENT_ID, gradientId);
 		return { body, eyes: null, top: null, ring: null, eyeLine: null, topRoot: null };
 	});
 	const foot = $derived(`${half}px ${half + size * 0.4}px`);
@@ -130,7 +134,7 @@
 		const face: StageFace | null =
 			pieces && node && act && loop && (parts || MOVES.has(mood))
 				? {
-						id: bot,
+						id,
 						lively,
 						mood,
 						tilt: pieces.eyeLine?.tilt ?? 0,

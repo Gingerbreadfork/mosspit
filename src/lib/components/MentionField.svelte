@@ -81,8 +81,10 @@
 		};
 	});
 
+	// The bots are new objects whenever any of them changes, so only another choice scrolls the list.
+	const chosenId = $derived(chosen?.id);
 	$effect(() => {
-		void chosen;
+		void chosenId;
 		list?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
 	});
 

@@ -13,6 +13,7 @@
 	const id = $props.id();
 	let text = $state('');
 	let composer = $state<HTMLTextAreaElement>();
+	let transcript = $state<ReturnType<typeof Transcript>>();
 
 	const name = $derived(nameOr(draft.name));
 	const items = $derived(trial.thread?.items ?? []);
@@ -33,6 +34,7 @@
 		const message = text.trim();
 		if (!message || running || why) return;
 		text = '';
+		transcript?.toLatest();
 		const model = draft.sentModel;
 		const codex = draft.hasPlace ? { ...draft.codexSettings } : null;
 		const agent = draft.isAgent ? { folder: draft.folder, options: { ...draft.agentSettings.options } } : null;
@@ -93,6 +95,7 @@
 		</div>
 	{:else}
 		<Transcript
+			bind:this={transcript}
 			{items}
 			{name}
 			label="Trial conversation with {name}"

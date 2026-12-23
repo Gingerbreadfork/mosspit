@@ -207,7 +207,7 @@
 	}
 
 	/** Goes to the newest item and follows it again. */
-	function toLatest() {
+	export function toLatest() {
 		const el = scroller;
 		if (!el) return;
 		el.scrollTop = el.scrollHeight;
@@ -251,8 +251,11 @@
 		if (items.length > 0 && kept?.session !== session) kept = { session, start, live: start };
 	});
 
+	// `session` is read from a row that is replaced often. This changes only when the conversation does.
+	const conversation = $derived(session);
+
 	$effect(() => {
-		void session;
+		void conversation;
 		pinned = true;
 		followedTo = 0;
 		away = false;
@@ -263,7 +266,7 @@
 		void items.length;
 		void waiting.length;
 		void requestId;
-		void session;
+		void conversation;
 		// Streamed text grows the last message without adding an item.
 		if (last?.kind === 'message') void (last.text.length + last.reasoning.length);
 		if (untrack(() => away)) unseen = true;

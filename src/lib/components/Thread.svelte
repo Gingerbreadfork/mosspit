@@ -153,9 +153,12 @@
 		!!thread?.loaded && !isBusy(bot.state) && !!mine && !editing && (!!reply || lastTurn.try_again || lastTurn.edit)
 	);
 
+	// The row is a new object whenever any bot changes. Its conversation differs only when another is shown.
+	const conversation = $derived(bot.conversation);
+
 	// Another conversation on screen ends editing and the question before trying again.
 	$effect(() => {
-		void bot.conversation;
+		void conversation;
 		untrack(endEditing);
 		confirming = false;
 	});
@@ -374,6 +377,14 @@
 		rowCopyTimer = setTimeout(() => (rowCopy = null), 1500);
 	}
 
+	/** Takes back the last turn and shows the reader what replaces it. A refusal leaves them where they are. */
+	async function redo(text: string | null, attachments: AttachmentId[] | null = null): Promise<boolean> {
+		const from = conversation;
+		const done = await onredo(text, attachments);
+		if (done && conversation === from) transcript?.toLatest();
+		return done;
+	}
+
 	async function tryAgain() {
 		if (lastTurn.tools > 0) {
 			confirming = true;
@@ -381,12 +392,12 @@
 			confirmButton?.focus();
 			return;
 		}
-		await onredo(null);
+		await redo(null);
 	}
 
 	async function confirmTryAgain() {
 		confirming = false;
-		await onredo(null);
+		await redo(null);
 		composer?.focus();
 	}
 
@@ -433,7 +444,7 @@
 		await filesRead();
 		const text = edit.text.trim();
 		if (editing !== edit || (!text && edit.attachments.length === 0)) return;
-		if (await onredo(text, edit.attachments.map((a) => a.id))) {
+		if (await redo(text, edit.attachments.map((a) => a.id))) {
 			if (editing === edit) editing = null;
 		}
 	}
@@ -474,7 +485,10 @@
 			return;
 		}
 		const text = draft.trim();
-		if (text || attachments.length > 0 || reading.length > 0) onsend(text);
+		if (!text && attachments.length === 0 && reading.length === 0) return;
+		onsend(text);
+		// Whoever had scrolled up is brought to what they sent.
+		transcript?.toLatest();
 	}
 
 	function oncomposerkeydown(event: KeyboardEvent) {
@@ -607,7 +621,10 @@
 
 	<div class="bottom">
 		{#if request}
-			<RequestDock bind:this={dock} botName={bot.name} look={bot.look} {request} onanswer={answer} />
+			<!-- Two conversations' requests can have the same id, and an answer typed for one is not for the other. -->
+			{#key conversation}
+				<RequestDock bind:this={dock} botName={bot.name} look={bot.look} {request} onanswer={answer} />
+			{/key}
 		{/if}
 		{#if error && !readonly}
 			<p class="error" role="alert">{error}</p>

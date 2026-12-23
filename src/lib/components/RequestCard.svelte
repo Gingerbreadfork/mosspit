@@ -63,8 +63,10 @@
 	const denyAlways = $derived(offersDenyAlways(request));
 	const extra = $derived(extraChoices(request));
 
+	// The list of requests is replaced whenever one changes, so only another id clears the answer.
+	const requestId = $derived(request.id);
 	$effect(() => {
-		void request.id;
+		void requestId;
 		written = '';
 	});
 

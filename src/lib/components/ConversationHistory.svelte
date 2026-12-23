@@ -33,18 +33,20 @@
 	);
 	const onlyEmpty = $derived(shown.length === 1 && shown[0].current && empty);
 
+	// The row is a new object whenever any bot changes, so only another id takes the question away.
+	const botId = $derived(bot.id);
 	$effect(() => {
-		void bot.id;
-		error = '';
+		void botId;
 		asking = null;
 	});
 
 	// Reloads when the bot, its open conversation or its count changes, and as turns start and end.
+	// What went wrong before one of those no longer holds after it.
+	const standing = $derived(`${bot.conversation} ${bot.conversations} ${bot.state}`);
 	$effect(() => {
-		const id = bot.id;
-		void bot.conversation;
-		void bot.conversations;
-		void bot.state;
+		const id = botId;
+		void standing;
+		error = '';
 		let current = true;
 		listConversations(id).then(
 			async (views) => {
