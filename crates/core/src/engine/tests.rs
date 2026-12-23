@@ -424,6 +424,46 @@ async fn a_turn_streams_into_the_thread_and_ends_done() {
 }
 
 #[tokio::test]
+async fn reading_a_result_is_not_activity() {
+    let rig = rig();
+    let (older, older_feeds) = stub(2);
+    let (newer, newer_feeds) = stub(1);
+    let older = rig.stub_bot_named(older, "older", "Older");
+    let newer = rig.stub_bot_named(newer, "newer", "Newer");
+    for (session, feeds) in [(&older, &older_feeds), (&newer, &newer_feeds)] {
+        rig.engine.send(session, "Go").await.unwrap();
+        feeds[0].send(at(0, text("Hi"))).unwrap();
+        feeds[0].send(at(1, done())).unwrap();
+        rig.wait_for(session, RunState::Done).await;
+    }
+    let row = |session: &SessionId| {
+        let bots = rig.engine.bots().unwrap();
+        let bot = bots.into_iter().find(|bot| &bot.conversation == session);
+        let updated = rig.engine.inner.store.session(session).unwrap().unwrap();
+        (bot.unwrap().state_since_ms, updated.updated_at_ms)
+    };
+    let names = || -> Vec<String> {
+        let bots = rig.engine.bots().unwrap();
+        bots.into_iter().map(|bot| bot.name).collect()
+    };
+    let before = row(&older);
+    assert_eq!(names(), ["Newer", "Older"]);
+
+    rig.engine.open(&older).unwrap();
+
+    assert_eq!(rig.state(&older), RunState::Idle);
+    let stored = rig.engine.inner.store.session(&older).unwrap().unwrap();
+    assert_eq!(stored.state, RunState::Idle);
+    assert_eq!(row(&older), before);
+    assert_eq!(names(), ["Newer", "Older"]);
+
+    // A new message is activity.
+    rig.engine.send(&older, "Again").await.unwrap();
+    assert!(row(&older).1 > before.1);
+    assert_eq!(names(), ["Older", "Newer"]);
+}
+
+#[tokio::test]
 async fn the_next_turn_carries_the_history_and_a_set_price_gives_a_cost() {
     let server = FakeServer::start().await;
     let rig = rig();

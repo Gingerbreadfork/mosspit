@@ -3681,6 +3681,8 @@ impl Engine {
         input: Input<'_>,
     ) -> Result<Option<(u64, Option<TurnId>)>, EngineError> {
         let at_ms = self.now();
+        // Reading a result is not activity, so the row keeps its time and its place.
+        let read = matches!(input, Input::Read);
         let (reached, changed) = {
             let mut live = lock(&self.inner.live);
             let Some(state) = live.get_mut(session) else {
@@ -3692,7 +3694,7 @@ impl Engine {
             if matches!(input, Input::Submitted) {
                 state.detail = None;
             }
-            if after != before.0 {
+            if after != before.0 && !read {
                 state.since_ms = at_ms;
             }
             // A turn that follows straight on from one never announced as ended starts quietly.
@@ -3711,7 +3713,9 @@ impl Engine {
             (reached, changed)
         };
         if let Some((state, state_changed, started)) = changed {
-            if state_changed {
+            if state_changed && read {
+                self.inner.store.mark_read(session)?;
+            } else if state_changed {
                 self.inner.store.set_session_state(session, state, at_ms)?;
             }
             self.emit_session(session);

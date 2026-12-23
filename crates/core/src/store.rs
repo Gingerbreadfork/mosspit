@@ -801,6 +801,20 @@ impl Store {
         Ok(())
     }
 
+    /// Sets a session whose result has been read to idle. Reading is not activity, so its
+    /// `updated_at_ms` stays.
+    pub fn mark_read(&self, id: &SessionId) -> Result<(), StoreError> {
+        self.conn().execute(
+            "UPDATE sessions SET state = ?1 WHERE id = ?2 AND state = ?3",
+            params![
+                enum_to_text(&RunState::Idle)?,
+                id.as_str(),
+                enum_to_text(&RunState::Done)?
+            ],
+        )?;
+        Ok(())
+    }
+
     /// Deletes a session with its events, requests, usage and draft.
     pub fn delete_session(&self, id: &SessionId) -> Result<(), StoreError> {
         // The other tables follow through ON DELETE CASCADE.
