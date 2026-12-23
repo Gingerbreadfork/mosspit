@@ -1422,10 +1422,99 @@ fn a_request_outside_the_folder_says_where() {
             Some("/work/a.txt".into())
         )
     );
+    for (given, said) in [
+        ("a.txt", "wants to change a.txt in its folder."),
+        ("./src/../a.txt", "wants to change a.txt in its folder."),
+        (
+            "/work/../work/a.txt",
+            "wants to change a.txt in its folder.",
+        ),
+        ("../a.txt", "wants to change /a.txt, outside its folder."),
+        (
+            "/work/../etc/hosts",
+            "wants to change /etc/hosts, outside its folder.",
+        ),
+        (
+            "src/../../work-2/a.txt",
+            "wants to change /work-2/a.txt, outside its folder.",
+        ),
+        (
+            "/../../etc/hosts",
+            "wants to change /etc/hosts, outside its folder.",
+        ),
+    ] {
+        let (summary, command) = ask("Edit", json!({ "file_path": given }));
+        assert_eq!(summary, said);
+        assert_eq!(command.as_deref(), Some(given));
+    }
+    let input = json!({ "input": { "file_path": "/work/a.txt" } });
+    assert_eq!(
+        turn::approval_text("Edit", &input, Path::new("/tmp/../work")).0,
+        "wants to change a.txt in its folder."
+    );
+    let home = ask("Read", json!({ "file_path": "~/.ssh/config" })).0;
+    assert!(home.ends_with("outside its folder."), "{home}");
     assert_eq!(
         ask("mcp__notes__find", json!({ "q": "moss" })).0,
         "wants to use the find tool from notes."
     );
+}
+
+#[test]
+fn a_request_through_a_link_says_where_it_leads() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path().canonicalize().unwrap();
+    let work = dir.join("work");
+    std::fs::create_dir_all(work.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("outside/deep")).unwrap();
+    std::fs::write(dir.join("outside/hosts"), "").unwrap();
+    for (link, target) in [
+        ("work/out", "../outside"),
+        ("work/deep", "../outside/deep"),
+        ("work/one", "two"),
+        ("work/two", "../outside/new"),
+        ("work/round", "round"),
+        ("work/in", "src"),
+        ("back", "work/src"),
+        ("alias", "work"),
+    ] {
+        std::os::unix::fs::symlink(target, dir.join(link)).unwrap();
+    }
+    let said = |path: &str, folder: &Path| {
+        let request = json!({ "input": { "file_path": path } });
+        turn::approval_text("Edit", &request, folder).0
+    };
+    for (path, place) in [
+        ("out/hosts", "outside/hosts"),
+        ("out/new/a.txt", "outside/new/a.txt"),
+        ("one", "outside/new"),
+        ("deep/../hosts", "outside/hosts"),
+        ("new/../out/hosts", "outside/hosts"),
+        ("../back/../a.txt", "a.txt"),
+    ] {
+        let place = dir.join(place).display().to_string();
+        assert_eq!(
+            said(path, &work),
+            format!("wants to change {place}, outside its folder."),
+            "{path}"
+        );
+    }
+    for (path, place) in [
+        ("in/a.txt", "src/a.txt"),
+        ("new/a.txt", "new/a.txt"),
+        ("round", "round"),
+    ] {
+        let expected = format!("wants to change {place} in its folder.");
+        assert_eq!(said(path, &work), expected, "{path}");
+    }
+    // A folder reached through a link, with a file named either way.
+    let alias = dir.join("alias");
+    for folder in [&work, &alias] {
+        for file in [&work, &alias] {
+            let path = file.join("a.txt").display().to_string();
+            assert_eq!(said(&path, folder), "wants to change a.txt in its folder.");
+        }
+    }
 }
 
 #[tokio::test]

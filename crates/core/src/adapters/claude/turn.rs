@@ -1,13 +1,14 @@
 //! One turn's lines from Claude Code, read into Mosspit's events.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value, json};
 
 use super::process::{Inbound, NOBODY, Process, Sent, deny};
 use crate::adapters::http::lock;
+use crate::adapters::local::transport::expand_home;
 use crate::backend::{BackendError, with_said};
 use crate::cost::{Billing, Cost, Micros};
 use crate::event::{BackendEvent, EndReason, Envelope, RequestKind, RequestOutcome, Usage};
@@ -16,6 +17,8 @@ use crate::ids::{RequestId, ToolCallId, TurnId};
 /// The most of a tool's output a row keeps.
 const OUTPUT_LENGTH: usize = 8_000;
 const INPUT_LENGTH: usize = 200;
+/// The most links followed by hand in one path, as many as Linux follows.
+const LINKS: usize = 40;
 pub const DIED: &str =
     "Claude Code stopped while it was working. Mosspit starts it again with your next message.";
 pub const TOO_LONG: &str = "Claude Code sent more at once than Mosspit reads, so Mosspit stopped it. Your next message starts it again.";
@@ -956,14 +959,53 @@ fn place_text(verb: &str, path: &str, folder: &Path) -> String {
     if path.is_empty() {
         return format!("wants to {verb} files.");
     }
-    if Path::new(path).is_relative() || Path::new(path).starts_with(folder) {
-        format!(
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let given = folder.join(expand_home(path, home.as_deref()));
+    let folder = followed(folder, LINKS);
+    // A tool may drop `..` before it follows links or after, so both places must be inside.
+    let places = [&given, &by_names(&given)].map(|path| followed(path, LINKS));
+    match places.iter().find(|place| !place.starts_with(&folder)) {
+        Some(outside) => format!("wants to {verb} {}, outside its folder.", outside.display()),
+        None => format!(
             "wants to {verb} {} in its folder.",
-            shown_path(path, folder)
-        )
-    } else {
-        format!("wants to {verb} {path}, outside its folder.")
+            shown_path(&places[0].display().to_string(), &folder)
+        ),
     }
+}
+
+/// Where a path leads once its links are followed, at most `links` of them by hand. What
+/// doesn't exist yet stays as named, under the nearest parent that does.
+fn followed(path: &Path, links: usize) -> PathBuf {
+    for parent in path.ancestors() {
+        let rest = path.strip_prefix(parent).unwrap_or(path);
+        if let Ok(real) = parent.canonicalize() {
+            return by_names(&real.join(rest));
+        }
+        // A link to something that doesn't exist yet still says where a new file would go.
+        if links > 0
+            && let Ok(target) = parent.read_link()
+        {
+            let beside = parent.parent().unwrap_or(parent);
+            let next: PathBuf = beside.join(target).join(rest).components().collect();
+            return followed(&next, links - 1);
+        }
+    }
+    by_names(path)
+}
+
+/// A path with `.` and `..` resolved by their names alone.
+fn by_names(path: &Path) -> PathBuf {
+    let mut place = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                place.pop();
+            }
+            part => place.push(part),
+        }
+    }
+    place
 }
 
 /// A path inside the folder as a path from the folder, and any other path whole.
