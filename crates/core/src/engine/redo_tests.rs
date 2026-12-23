@@ -259,6 +259,29 @@ async fn a_chat_reply_that_failed_or_was_stopped_can_be_tried_again_or_edited() 
 }
 
 #[tokio::test]
+async fn a_message_after_a_reply_that_failed_goes_out_with_the_unanswered_one() {
+    let server = FakeServer::start().await;
+    let rig = rig();
+    let session = rig.chat_bot_with_instructions(&server).await.conversation;
+    rig.chat(&server, &session, "First", "One").await;
+
+    server.enqueue(Reply::json(429, r#"{"error":{"message":"slow down"}}"#));
+    rig.engine.send(&session, "Second").await.unwrap();
+    rig.wait_for(&session, RunState::Error).await;
+    rig.chat(&server, &session, "Third", "Both").await;
+
+    assert_eq!(
+        last_body(&server, "/chat/completions")["messages"],
+        json!([
+            system(),
+            user("First"),
+            assistant("One"),
+            user("Second\n\nThird")
+        ])
+    );
+}
+
+#[tokio::test]
 async fn nothing_can_be_taken_back_before_a_message_or_while_the_bot_works() {
     let server = FakeServer::start().await;
     let rig = rig();

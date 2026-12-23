@@ -133,11 +133,14 @@ impl OpenAiBackend {
             .iter()
             .map(|text| json!({ "role": "system", "content": text }))
             .collect();
-        messages.extend(request.history.iter().map(message_json));
-        messages.push(json!({
-            "role": "user",
-            "content": content_json(&request.text, &request.images),
-        }));
+        // A message that got no reply goes out with the new one, since some servers refuse two
+        // in a row from one side.
+        let (unanswered, earlier) = match request.history.split_last() {
+            Some((last, earlier)) if last.role == Role::User => (last.clone(), earlier),
+            _ => (Message::new(Role::User, ""), request.history.as_slice()),
+        };
+        messages.extend(earlier.iter().map(message_json));
+        messages.push(message_json(&with_new(unanswered, request)));
 
         let mut body = Map::new();
         body.insert("model".to_owned(), json!(model));
@@ -421,6 +424,16 @@ fn message_json(message: &Message) -> Value {
         Role::Assistant => "assistant",
     };
     json!({ "role": role, "content": content_json(&message.content, &message.images) })
+}
+
+/// The person's unanswered message with the new one after it, a blank line apart.
+fn with_new(mut message: Message, request: &TurnRequest) -> Message {
+    if !message.content.is_empty() && !request.text.is_empty() {
+        message.content.push_str("\n\n");
+    }
+    message.content.push_str(&request.text);
+    message.images.extend_from_slice(&request.images);
+    message
 }
 
 /// A message's content: plain text, or a text part followed by image parts when it has images.
@@ -822,6 +835,50 @@ mod tests {
                 "stream": true,
                 "stream_options": { "include_usage": true },
             })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_message_after_an_unanswered_one_goes_out_with_it_as_one() {
+        let server = FakeServer::start().await;
+        let image = |byte| ImagePart {
+            media_type: "image/png".to_owned(),
+            bytes: vec![byte],
+        };
+        let unanswered = |content: &str, images| {
+            let mut request = later_turn(None);
+            request.history.push(Message {
+                role: Role::User,
+                content: content.to_owned(),
+                images,
+            });
+            request
+        };
+        let words = unanswered("Look", Vec::new());
+        let mut both = unanswered("Look", vec![image(1)]);
+        both.images = vec![image(2)];
+        let image_alone = unanswered("", vec![image(1)]);
+
+        let sent = bodies(&server, vec![words, both, image_alone]).await;
+
+        let asked = |content: Value| {
+            json!([
+                { "role": "user", "content": "Hello" },
+                { "role": "assistant", "content": "Hi." },
+                { "role": "user", "content": content },
+            ])
+        };
+        let part = |text: &str| json!({ "type": "text", "text": text });
+        let picture =
+            |byte| json!({ "type": "image_url", "image_url": { "url": image(byte).data_url() } });
+        assert_eq!(sent[0]["messages"], asked(json!("Look\n\nAnd now?")));
+        assert_eq!(
+            sent[1]["messages"],
+            asked(json!([part("Look\n\nAnd now?"), picture(1), picture(2)]))
+        );
+        assert_eq!(
+            sent[2]["messages"],
+            asked(json!([part("And now?"), picture(1)]))
         );
     }
 

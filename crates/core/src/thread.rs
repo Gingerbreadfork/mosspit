@@ -772,7 +772,7 @@ impl ThreadBuilder {
     }
 
     /// Earlier messages to send to a backend that keeps no history. `expand` gives the text
-    /// and images a message with attachments is sent as. The person's messages in a row
+    /// and images a message with attachments is sent as. Messages in a row from one side
     /// become one, a blank line apart, since some servers refuse two in a row. A message
     /// another bot wrote is marked as theirs.
     pub fn history_with<E>(
@@ -807,7 +807,7 @@ impl ThreadBuilder {
                 content.insert_str(0, &pass::history_mark(&from.name));
             }
             match history.last_mut() {
-                Some(last) if role == Role::User && last.role == Role::User => {
+                Some(last) if last.role == role => {
                     if !last.content.is_empty() && !content.is_empty() {
                         last.content.push_str("\n\n");
                     }
@@ -1966,6 +1966,31 @@ mod tests {
                 (Role::User, "also".to_owned()),
                 (Role::Assistant, "second".to_owned()),
                 (Role::User, "two\n\nthree".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_bots_text_around_its_tools_goes_to_the_history_as_one() {
+        let (builder, _) = run(vec![
+            user("List the files"),
+            text("Looking."),
+            tool("t1"),
+            text("Two files."),
+            ended(EndReason::Completed),
+            user("Thanks"),
+        ]);
+        let history: Vec<(Role, String)> = builder
+            .history()
+            .into_iter()
+            .map(|message| (message.role, message.content))
+            .collect();
+        assert_eq!(
+            history,
+            [
+                (Role::User, "List the files".to_owned()),
+                (Role::Assistant, "Looking.\n\nTwo files.".to_owned()),
+                (Role::User, "Thanks".to_owned()),
             ]
         );
     }
