@@ -151,7 +151,7 @@ fn install(update: &tauri_plugin_updater::Update, package: &[u8]) -> Result<(), 
             && let Some(dnf) = dnf::find()
         {
             update.verify(package).map_err(|error| error.to_string())?;
-            return dnf::install(&dnf, package);
+            return dnf::install(dnf, package);
         }
     }
     update.install(package).map_err(|error| error.to_string())
@@ -159,20 +159,21 @@ fn install(update: &tauri_plugin_updater::Update, package: &[u8]) -> Result<(), 
 
 #[cfg(target_os = "linux")]
 mod dnf {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::process::{Command, Stdio};
 
+    /// The system's own dnf and pkexec. dnf runs as root, so neither is looked for on the
+    /// PATH, where the person's own folders may come first.
+    const DNF: &str = "/usr/bin/dnf";
+    const PKEXEC: &str = "/usr/bin/pkexec";
     /// pkexec's exit code when the person closed the password prompt.
     const DISMISSED: i32 = 126;
     /// pkexec's exit code when the system did not allow it.
     const NOT_ALLOWED: i32 = 127;
 
-    /// Where dnf is, as pkexec needs a full path.
-    pub fn find() -> Option<PathBuf> {
-        let path = std::env::var_os("PATH")?;
-        std::env::split_paths(&path)
-            .map(|dir| dir.join("dnf"))
-            .find(|candidate| candidate.is_file())
+    /// Where the system keeps dnf, when it has it.
+    pub fn find() -> Option<&'static Path> {
+        Some(Path::new(DNF)).filter(|dnf| dnf.is_file())
     }
 
     /// Installs a verified package through dnf as root, asking for the password with pkexec.
@@ -185,7 +186,7 @@ mod dnf {
         let file = dir.path().join("mosspit.rpm");
         std::fs::write(&file, package)
             .map_err(|error| format!("Couldn't save the package: {error}"))?;
-        let output = Command::new("pkexec")
+        let output = Command::new(PKEXEC)
             .arg(dnf)
             .args(["install", "-y"])
             .arg(&file)
@@ -218,6 +219,30 @@ mod dnf {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        /// Set for the copy of the test below that runs with a planted dnf on its PATH.
+        const PLANTED: &str = "MOSSPIT_TEST_PLANTED_DNF";
+
+        #[test]
+        fn a_dnf_on_the_path_is_never_found() {
+            if std::env::var_os(PLANTED).is_some() {
+                assert!(find().is_none_or(|dnf| dnf == Path::new("/usr/bin/dnf")));
+                return;
+            }
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join("dnf"), b"").unwrap();
+            let run = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "updates::dnf::tests::a_dnf_on_the_path_is_never_found",
+                ])
+                .env("PATH", dir.path())
+                .env(PLANTED, "1")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&run.stdout);
+            assert!(run.status.success() && said.contains("1 passed"), "{said}");
+        }
 
         #[test]
         fn failure_names_dnf_last_words() {
