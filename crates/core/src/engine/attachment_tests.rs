@@ -941,3 +941,26 @@ async fn a_restart_returns_a_waiting_messages_attachments_when_its_turn_is_lost(
     assert!(view.waiting.is_empty());
     assert_eq!(second.draft_names(&session), ["later.txt"]);
 }
+
+#[tokio::test]
+async fn trying_again_takes_nothing_back_when_an_earlier_attachment_is_gone() {
+    let server = FakeServer::start().await;
+    let rig = rig();
+    let session = rig.chat_bot_with_instructions(&server).await.conversation;
+    let file = rig.attach(&session, "build.log", "text/plain", b"error: one");
+    rig.chat(&server, &session, "First", "One.").await;
+    rig.chat(&server, &session, "Second", "Two.").await;
+    let store = &rig.engine.inner.store;
+    store.delete_attachments(&[&file.id]).unwrap();
+    let texts = rig.texts(&session);
+    let stored = store.events_after(&session, 0, usize::MAX).unwrap();
+
+    for text in [None, Some("Second, better")] {
+        let failed = rig.engine.redo(&session, text).await;
+        assert!(matches!(failed, Err(EngineError::NotFound(_))));
+    }
+
+    assert_eq!(rig.texts(&session), texts);
+    assert_eq!(store.events_after(&session, 0, usize::MAX).unwrap(), stored);
+    assert_eq!(rig.state(&session), RunState::Idle);
+}

@@ -1765,48 +1765,62 @@ impl Engine {
         let reasoning_effort = self.chat_effort(&record)?;
 
         let mut changed = false;
-        if let Some(redo) = &redo {
-            if let Some(from) = redo.take_back {
-                // A move noted after the turn stays noted, now ahead of the turn sent again.
-                let moves: Vec<BackendEvent> = self
-                    .inner
-                    .store
-                    .events_after(session, from.saturating_sub(1), usize::MAX)?
-                    .into_iter()
-                    .map(|stored| stored.event)
-                    .filter(|event| matches!(event, BackendEvent::Moved { .. }))
-                    .collect();
-                self.ingest(session, &BackendEvent::TakenBack { from })?;
-                for moved in &moves {
-                    self.ingest(session, moved)?;
-                }
-                if redo.first {
-                    record.title.clear();
-                }
-            }
-            if redo.fresh_session && record.remote_id.is_some() {
-                record.remote_id = None;
-                changed = true;
-            }
+        if redo.as_ref().is_some_and(|redo| redo.fresh_session) && record.remote_id.is_some() {
+            record.remote_id = None;
+            changed = true;
         }
+        let take_back = redo.as_ref().and_then(|redo| redo.take_back);
+        // A move noted after the turn stays noted, now ahead of the turn sent again.
+        let moves: Vec<BackendEvent> = match take_back {
+            Some(from) => self
+                .inner
+                .store
+                .events_after(session, from.saturating_sub(1), usize::MAX)?
+                .into_iter()
+                .map(|stored| stored.event)
+                .filter(|event| matches!(event, BackendEvent::Moved { .. }))
+                .collect(),
+            None => Vec::new(),
+        };
         // A backend that keeps nothing is sent the history. One that keeps sessions is
-        // handed the earlier conversation when this turn starts a new session there.
+        // handed the earlier conversation when this turn starts a new session there. Both
+        // are read without the turn to take back, before it is.
         let (history, handover) = {
             let live = lock(&self.inner.live);
             match live.get(session) {
-                Some(state) if state.kind == BackendKind::OpenAi => (
-                    state
-                        .thread
-                        .history_with(|text, attachments| self.expand(text, attachments))?,
-                    None,
-                ),
-                Some(state) if record.remote_id.is_none() => {
-                    (Vec::new(), handover::compose(state.thread.items()))
+                Some(state) if state.kind == BackendKind::OpenAi || record.remote_id.is_none() => {
+                    let before = take_back.map(|from| {
+                        let mut thread = state.thread.clone();
+                        thread.apply(&StoredEvent {
+                            seq: state.last_seq + 1,
+                            remote_seq: None,
+                            at_ms: self.now(),
+                            event: BackendEvent::TakenBack { from },
+                        });
+                        thread
+                    });
+                    let thread = before.as_ref().unwrap_or(&state.thread);
+                    if state.kind == BackendKind::OpenAi {
+                        let read =
+                            |text: &str, attachments: &[Attachment]| self.expand(text, attachments);
+                        (thread.history_with(read)?, None)
+                    } else {
+                        (Vec::new(), handover::compose(thread.items()))
+                    }
                 }
                 _ => (Vec::new(), None),
             }
         };
 
+        if let Some(from) = take_back {
+            self.ingest(session, &BackendEvent::TakenBack { from })?;
+            for moved in &moves {
+                self.ingest(session, moved)?;
+            }
+            if redo.is_some_and(|redo| redo.first) {
+                record.title.clear();
+            }
+        }
         if record.title.is_empty() {
             record.title = title_of(&first, &first_attachments);
             changed = true;
