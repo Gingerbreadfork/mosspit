@@ -799,7 +799,7 @@ async fn a_turn_cut_off_by_a_restart_is_cut_short_and_the_conversation_carries_o
 async fn a_trial_runs_in_a_thread_codex_does_not_keep() {
     let mut rig = rig();
     let (backend, mut peer) = rig.backend().await;
-    let trial = rig.engine.trial_open(&backend.id, None).unwrap();
+    let trial = rig.engine.trial_open(&backend.id, "", None).unwrap();
     let id = trial.bot.conversation.clone();
     rig.engine
         .trial_send(

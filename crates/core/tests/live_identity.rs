@@ -260,7 +260,7 @@ async fn a_trial_follows_the_draft(kind: BackendKind) {
     let Some(live) = live(kind).await else { return };
     let trial = live
         .engine
-        .trial_open(&live.backend, live.model.clone())
+        .trial_open(&live.backend, "", live.model.clone())
         .unwrap()
         .bot
         .conversation;

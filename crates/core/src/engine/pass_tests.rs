@@ -611,7 +611,7 @@ async fn trials_and_hermes_section_conversations_never_pass() {
 
     let trial = rig
         .engine
-        .trial_open(&backend, None)
+        .trial_open(&backend, "", None)
         .unwrap()
         .thread
         .session;

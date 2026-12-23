@@ -237,9 +237,9 @@ export async function composeIdentity(
 	return invoke<string | null>('compose_identity', { name, role, instructions, backend });
 }
 
-/** Starts a scratch conversation for trying a draft identity. A chat backend needs a model. */
-export async function trialOpen(backend: BackendId, model: string | null): Promise<TrialView> {
-	return invoke<TrialView>('trial_open', { backend, model });
+/** Starts a scratch conversation for trying a draft identity, on a Hermes bot when `handle` names one. A chat backend needs a model. */
+export async function trialOpen(backend: BackendId, handle: string, model: string | null): Promise<TrialView> {
+	return invoke<TrialView>('trial_open', { backend, handle, model });
 }
 
 /** Saves the draft on the trial and sends a message with it. The reply arrives through `subscribe`. */

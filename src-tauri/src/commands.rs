@@ -270,9 +270,10 @@ pub fn compose_identity(
 pub fn trial_open(
     core: State<'_, Core>,
     backend: BackendId,
+    handle: String,
     model: Option<String>,
 ) -> CommandResult<TrialView> {
-    Ok(core.engine.trial_open(&backend, model)?)
+    Ok(core.engine.trial_open(&backend, &handle, model)?)
 }
 
 /// Saves the draft identity on the trial and sends a message with it.

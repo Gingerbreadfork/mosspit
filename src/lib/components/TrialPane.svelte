@@ -40,6 +40,7 @@
 		const agent = draft.isAgent ? { folder: draft.folder, options: { ...draft.agentSettings.options } } : null;
 		const ok = await sendTrial(
 			draft.backendId,
+			draft.handle,
 			model,
 			{ name: draft.name, role: draft.role, instructions: draft.instructions, codex, agent },
 			message

@@ -505,6 +505,51 @@ async fn an_added_hermes_bot_is_checked_listed_and_addressed_by_its_handle() {
 }
 
 #[tokio::test]
+async fn a_trial_runs_on_the_hermes_bot_it_was_opened_on() {
+    let server = FakeServer::start().await;
+    let rig = rig();
+    let backend = rig.hermes_server(&server).await;
+    let refused = rig
+        .engine
+        .trial_open(&backend, "researcher", None)
+        .unwrap_err();
+    assert_eq!(
+        invalid(refused),
+        "Home has no Hermes bot called researcher on its list. Add it in the Hermes section first."
+    );
+
+    rig.add_hermes_bot(&server, &backend, "researcher").await;
+    let trial = rig
+        .engine
+        .trial_open(&backend, "researcher", None)
+        .unwrap()
+        .bot;
+    assert_eq!(trial.handle, "researcher");
+    hermes_run(&server, "run_t", "Reading");
+    let draft = TrialDraft {
+        name: "Fern".into(),
+        role: String::new(),
+        instructions: String::new(),
+        model: None,
+        codex: None,
+        agent: None,
+    };
+    rig.engine
+        .trial_send(&trial.conversation, draft, "Read it")
+        .await
+        .unwrap();
+    rig.wait_for_text(&trial.conversation, "Bot: Reading").await;
+    let sent: Vec<String> = paths(&server).into_iter().skip(2).collect();
+    assert_eq!(
+        sent,
+        [
+            "/p/researcher/v1/runs",
+            "/p/researcher/v1/runs/run_t/events"
+        ]
+    );
+}
+
+#[tokio::test]
 async fn one_of_the_person_s_bots_runs_on_a_hermes_bot() {
     let server = FakeServer::start().await;
     let rig = rig();

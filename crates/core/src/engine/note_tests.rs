@@ -171,7 +171,7 @@ async fn a_try_out_is_sent_its_backends_note_with_the_draft() {
         let model = (kind == BackendKind::OpenAi).then(|| "test-model".to_owned());
         let trial = rig
             .engine
-            .trial_open(&bot.backend, model.clone())
+            .trial_open(&bot.backend, "", model.clone())
             .unwrap()
             .bot
             .conversation;

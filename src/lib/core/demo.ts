@@ -3316,10 +3316,11 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
 		case 'trial_open': {
 			const b = backends.find((x) => x.id === args.backend);
 			if (!b) fail('not_found', 'That backend no longer exists.');
+			const handle = checkedHandle(b, args.handle as string);
 			const model = ((args.model as string | null) ?? '').trim() || null;
 			if (b.kind === 'open_ai' && !model) fail('invalid', 'Choose a model for the bot.');
 			const id = fresh('t');
-			trials[id] = { ...bot(id, '', '', 'idle', 0, null, b.id), conversation: id, model: b.kind === 'hermes' ? null : model, look: '' };
+			trials[id] = { ...bot(id, '', '', 'idle', 0, null, b.id), conversation: id, model: b.kind === 'hermes' ? null : model, look: '', handle };
 			sessions[id] = base(null);
 			const view: TrialView = {
 				bot: structuredClone(trials[id]),

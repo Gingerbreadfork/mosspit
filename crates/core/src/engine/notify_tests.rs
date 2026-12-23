@@ -350,7 +350,7 @@ async fn trials_announce_nothing() {
     let backend = rig.engine.backends().unwrap().remove(0).id;
     let trial = rig
         .engine
-        .trial_open(&backend, Some("test-model".into()))
+        .trial_open(&backend, "", Some("test-model".into()))
         .unwrap()
         .bot
         .conversation;

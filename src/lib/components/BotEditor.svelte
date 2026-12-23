@@ -74,6 +74,7 @@
 	$effect(() => {
 		const on = runsOn(
 			draft.backendId,
+			draft.handle,
 			draft.sentModel,
 			draft.hasPlace ? draft.codexSettings : null,
 			draft.isAgent ? draft.agentSettings : null

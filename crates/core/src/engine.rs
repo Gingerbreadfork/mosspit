@@ -2019,13 +2019,16 @@ impl Engine {
 
     // Trials
 
-    /// Starts an empty trial on a backend. A chat backend needs a model.
+    /// Starts an empty trial on a backend. `handle` names the Hermes bot it runs on, empty for
+    /// the server's default agent. A chat backend needs a model.
     pub fn trial_open(
         &self,
         backend: &BackendId,
+        handle: &str,
         model: Option<String>,
     ) -> Result<TrialView, EngineError> {
         let record = self.backend_record(backend)?;
+        let handle = self.checked_handle(backend, handle)?;
         let model = trial_model(record.kind, model.as_deref(), None)?;
         let now = self.now();
         let session = SessionId::new(self.fresh_id("t"));
@@ -2045,7 +2048,7 @@ impl Engine {
             instructions: String::new(),
             look: String::new(),
             trial: true,
-            handle: String::new(),
+            handle,
             section: false,
             origin: String::new(),
             schedule: String::new(),
@@ -4147,7 +4150,7 @@ impl Engine {
             look: record.look.clone(),
             current: Some(trial.clone()),
             created_at_ms: record.created_at_ms,
-            handle: String::new(),
+            handle: record.handle.clone(),
             folder: String::new(),
             access: crate::adapters::codex::Access::Read.word().to_owned(),
             effort: String::new(),

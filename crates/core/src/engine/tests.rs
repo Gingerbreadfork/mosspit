@@ -1937,7 +1937,7 @@ async fn a_trial_opens_idle_and_empty() {
 
     let opened = rig
         .engine
-        .trial_open(&backend, Some(" test-model ".into()))
+        .trial_open(&backend, "", Some(" test-model ".into()))
         .unwrap();
 
     assert_eq!(opened.bot.conversation, opened.thread.session);
@@ -1951,11 +1951,11 @@ async fn a_trial_opens_idle_and_empty() {
 
     let refused = rig
         .engine
-        .trial_open(&backend, Some("  ".into()))
+        .trial_open(&backend, "", Some("  ".into()))
         .unwrap_err();
     assert_eq!(refused.to_string(), "Choose a model for the bot.");
     assert!(matches!(
-        rig.engine.trial_open(&BackendId::new("nope"), None),
+        rig.engine.trial_open(&BackendId::new("nope"), "", None),
         Err(EngineError::NotFound(_))
     ));
 }
@@ -1969,7 +1969,7 @@ async fn a_trial_turn_sends_the_draft_identity_and_model() {
     let backend = rig.engine.backends().unwrap().remove(0).id;
     let trial = rig
         .engine
-        .trial_open(&backend, Some("test-model".into()))
+        .trial_open(&backend, "", Some("test-model".into()))
         .unwrap()
         .bot
         .conversation;
@@ -2039,7 +2039,7 @@ async fn editing_the_draft_between_trial_sends_changes_the_next_turn_and_is_note
     let backend = rig.engine.backends().unwrap().remove(0).id;
     let trial = rig
         .engine
-        .trial_open(&backend, Some("test-model".into()))
+        .trial_open(&backend, "", Some("test-model".into()))
         .unwrap()
         .bot
         .conversation;
@@ -2103,7 +2103,7 @@ async fn a_trial_is_never_listed_even_while_it_waits_on_a_request() {
     let bot = rig.stub_bot(stub.clone());
     let trial = rig
         .engine
-        .trial_open(&BackendId::new("stub"), None)
+        .trial_open(&BackendId::new("stub"), "", None)
         .unwrap()
         .bot
         .conversation;
@@ -2160,7 +2160,7 @@ async fn a_trial_send_is_refused_for_a_bot_and_for_a_bad_draft() {
 
     let trial = rig
         .engine
-        .trial_open(&BackendId::new("stub"), None)
+        .trial_open(&BackendId::new("stub"), "", None)
         .unwrap()
         .bot
         .conversation;
@@ -2186,7 +2186,7 @@ async fn closing_a_trial_stops_its_turn_and_removes_it() {
     let trial = {
         let backend = rig.stub_backend(stub.clone(), "stub");
         rig.engine
-            .trial_open(&backend, None)
+            .trial_open(&backend, "", None)
             .unwrap()
             .bot
             .conversation
@@ -2230,7 +2230,7 @@ async fn trials_left_from_an_earlier_run_are_removed_at_start() {
     let backend = first.engine.backends().unwrap().remove(0).id;
     let trial = first
         .engine
-        .trial_open(&backend, Some("test-model".into()))
+        .trial_open(&backend, "", Some("test-model".into()))
         .unwrap()
         .bot
         .conversation;
@@ -2249,7 +2249,7 @@ async fn usage_from_a_closed_trial_still_counts_in_the_spend() {
     let backend = rig.stub_backend(stub, "stub");
     let trial = rig
         .engine
-        .trial_open(&backend, None)
+        .trial_open(&backend, "", None)
         .unwrap()
         .bot
         .conversation;

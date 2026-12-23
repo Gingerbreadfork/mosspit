@@ -10,7 +10,7 @@ interface Trial {
 	/** The trial's row, for its run state. */
 	row: BotView | null;
 	thread: ThreadState | null;
-	/** The backend and model the open trial runs on. */
+	/** What the open trial runs on, as `runsOn` writes it. */
 	on: string;
 	/** True from pressing Send until the core accepts the message. */
 	sending: boolean;
@@ -38,6 +38,7 @@ const answering = new Set<string>();
 /** A key for what a trial runs on, to notice when the editor's choice changes. */
 export function runsOn(
 	backend: string,
+	handle: string,
 	model: string | null,
 	codex: CodexSettings | null = null,
 	agent: AgentSettings | null = null
@@ -45,7 +46,7 @@ export function runsOn(
 	const place = codex ? `\n${codex.folder}\n${codex.access}\n${codex.effort}` : '';
 	const options = agent ? Object.entries(agent.options).sort(([a], [b]) => a.localeCompare(b)) : [];
 	const onAgent = agent ? `\n${agent.folder}\n${JSON.stringify(options)}` : '';
-	return `${backend}\n${model ?? ''}${place}${onAgent}`;
+	return `${backend}\n${handle}\n${model ?? ''}${place}${onAgent}`;
 }
 
 export function isTrial(session: SessionId): boolean {
@@ -67,20 +68,26 @@ export function trialRunning(): boolean {
 }
 
 /** Sends a message with the draft, opening a trial first when there is none. Returns whether the core took it. */
-export async function sendTrial(backend: string, model: string | null, draft: TrialDraft, text: string): Promise<boolean> {
+export async function sendTrial(
+	backend: string,
+	handle: string,
+	model: string | null,
+	draft: TrialDraft,
+	text: string
+): Promise<boolean> {
 	const at = generation;
 	trial.error = '';
 	trial.sending = true;
 	try {
 		if (!trial.id) {
-			const view = await core.trialOpen(backend, model);
+			const view = await core.trialOpen(backend, handle, model);
 			if (at !== generation) {
 				core.trialClose(view.bot.conversation).catch(() => {});
 				return false;
 			}
 			trial.id = view.bot.conversation;
 			trial.row = view.bot;
-			trial.on = runsOn(backend, model, draft.codex ?? null, draft.agent ?? null);
+			trial.on = runsOn(backend, handle, model, draft.codex ?? null, draft.agent ?? null);
 			trial.thread = {
 				items: view.thread.items,
 				request: view.thread.request,

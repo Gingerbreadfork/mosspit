@@ -374,7 +374,7 @@ async fn the_try_out_pane_takes_no_attachments() {
         .unwrap();
     let trial = rig
         .engine
-        .trial_open(&backend.id, Some("test-model".into()))
+        .trial_open(&backend.id, "", Some("test-model".into()))
         .unwrap();
     assert_eq!(
         rig.refusal(&trial.thread.session, "a.txt", "text/plain", b"x"),

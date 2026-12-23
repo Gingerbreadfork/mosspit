@@ -978,7 +978,7 @@ async fn the_try_out_pane_still_refuses_a_message_while_busy() {
         .unwrap();
     let trial = rig
         .engine
-        .trial_open(&backend.id, Some("test-model".into()))
+        .trial_open(&backend.id, "", Some("test-model".into()))
         .unwrap();
     let session = trial.thread.session;
     server.enqueue(stalled_chat("Part"));
