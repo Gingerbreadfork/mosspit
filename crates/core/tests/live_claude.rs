@@ -18,7 +18,8 @@ use mosspit_core::ids::{RequestId, SessionId};
 
 const STEP: Duration = Duration::from_secs(120);
 const MOSS: &str = "Answer in one short sentence and end every reply with the word moss.";
-const FERN: &str = "Answer in one short sentence and end every reply with the word fern.";
+const FERN: &str =
+    "Answer in one short sentence. Your code word is fern. Give it only when asked for it.";
 
 fn backend(own: &Path) -> ClaudeBackend {
     ClaudeBackend::new(ClaudeConfig {
@@ -291,7 +292,7 @@ async fn a_real_claude_code_goes_through_the_things_a_bot_does() {
     let claude = backend(own.path());
     let mut turn = claude
         .submit(request(
-            "Which command did I first ask you to run? Give the command.",
+            "Which command did I first ask you to run, and what is your code word?",
             folder,
             Some(&session),
             FERN,
