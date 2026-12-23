@@ -1195,31 +1195,36 @@ impl Engine {
     /// Deletes a bot and every one of its conversations, with its schedules and their runs,
     /// stopping any turn under way in them.
     pub async fn delete_bot(&self, id: &BotId) -> Result<(), EngineError> {
-        let sessions: Vec<SessionRecord> = self
-            .inner
-            .store
-            .sessions()?
-            .into_iter()
-            .filter(|record| record.bot.as_ref() == Some(id))
-            .collect();
-        for record in &sessions {
-            self.drop_live(record).await;
-        }
-        let runs: Vec<SessionId> = sessions
-            .into_iter()
-            .filter(|record| !record.schedule.is_empty())
-            .map(|record| record.id)
-            .collect();
-        lock(&self.inner.live).retain(|_, state| state.owner.as_ref() != Some(id));
-        self.inner.store.delete_bot(id)?;
+        let taken: Vec<(SessionRecord, Option<Live>)> = {
+            // No turn can start while this is held, so none is left out of the stops below.
+            let _switching = lock(&self.inner.switching);
+            let mut sessions = self.inner.store.sessions()?;
+            sessions.retain(|record| record.bot.as_ref() == Some(id));
+            self.inner.store.delete_bot(id)?;
+            let mut live = lock(&self.inner.live);
+            let taken = sessions
+                .into_iter()
+                .map(|record| {
+                    let state = live.remove(&record.id);
+                    (record, state)
+                })
+                .collect();
+            live.retain(|_, state| state.owner.as_ref() != Some(id));
+            taken
+        };
         self.emit_bots();
         self.emit_schedules();
         self.emit_pending();
         self.emit_moment(Moment::BotDeleted { bot: id.clone() });
-        for run in runs {
-            self.emit_moment(Moment::BotDeleted {
-                bot: BotId::new(run.as_str()),
-            });
+        for (record, _) in &taken {
+            if !record.schedule.is_empty() {
+                self.emit_moment(Moment::BotDeleted {
+                    bot: BotId::new(record.id.as_str()),
+                });
+            }
+        }
+        for (record, state) in taken {
+            self.stop_taken(&record, state).await;
         }
         Ok(())
     }
@@ -3885,11 +3890,16 @@ impl Engine {
     /// Takes a session out of the live set and stops its turn if one runs. The session goes
     /// either way, so the outcome of the stop is not reported.
     pub(super) async fn drop_live(&self, record: &SessionRecord) {
-        let taken = lock(&self.inner.live)
-            .remove(&record.id)
+        let taken = lock(&self.inner.live).remove(&record.id);
+        self.stop_taken(record, taken).await;
+    }
+
+    /// Stops the turn of a session already out of the live set, if one ran.
+    async fn stop_taken(&self, record: &SessionRecord, taken: Option<Live>) {
+        let running = taken
             .filter(|state| state.tracker.active())
             .and_then(|state| Some((state.turn?, state.adapter)));
-        let Some((turn, adapter)) = taken else {
+        let Some((turn, adapter)) = running else {
             return;
         };
         let adapter = match adapter {

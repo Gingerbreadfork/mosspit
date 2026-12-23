@@ -1217,6 +1217,43 @@ async fn deleting_a_bot_or_its_backend_removes_its_schedules() {
     rig.pass().await;
 }
 
+#[tokio::test]
+async fn a_schedule_due_while_its_bot_is_deleted_leaves_no_run_working() {
+    let rig = timed(Store::open_in_memory().unwrap(), "2026-06-10T08:00+10:00");
+    let fake = Fake::start(BackendKind::Hermes).await;
+    let bot = fern(&rig, &fake).await;
+    rig.make(&bot.id, every(5), CatchUp::RunLate);
+    let stopping = || Reply::json(200, r#"{"status":"stopping"}"#);
+    fake.server.enqueue_for(
+        "/v1/runs/run_0/stop",
+        Reply::Later(Duration::from_millis(400), Box::new(stopping())),
+    );
+    fake.server.enqueue_for("/v1/runs/run_1/stop", stopping());
+    fake.hang();
+    rig.engine.send(&bot.conversation, "Go").await.unwrap();
+    rig.wait_for_text(&bot.conversation, "Bot: Looking").await;
+
+    // The schedule comes due while the server is still stopping the bot's turn.
+    fake.hang();
+    rig.set("2026-06-10T08:05+10:00");
+    let deleting = {
+        let (engine, id) = (rig.engine.clone(), bot.id.clone());
+        tokio::spawn(async move { engine.delete_bot(&id).await })
+    };
+    fake.wait_requests(3).await;
+    rig.pass().await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    deleting.await.unwrap().unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let asked = |end: &str| {
+        let requests = fake.server.requests();
+        requests.iter().filter(|r| r.path.ends_with(end)).count()
+    };
+    assert_eq!(asked("/v1/runs"), asked("/stop"), "a run was never stopped");
+    assert!(lock(&rig.engine.inner.live).is_empty());
+}
+
 // The scheduler looks at the clock at least every thirty seconds.
 
 #[tokio::test]
