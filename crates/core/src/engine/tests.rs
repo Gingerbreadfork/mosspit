@@ -170,12 +170,23 @@ pub(super) fn rig_patient_with_stops() -> Rig {
 }
 
 fn rig_full(store: Store, idle_timeout: Duration, stop_timeout: Duration) -> Rig {
-    let sink = Arc::new(Collector::default());
     let keys = Arc::new(MemoryKeys::new());
+    rig_keyed(store, idle_timeout, stop_timeout, keys.clone(), keys)
+}
+
+/// As `rig_full`, with an engine that reaches `keys` through a key store of the test's own.
+pub(super) fn rig_keyed(
+    store: Store,
+    idle_timeout: Duration,
+    stop_timeout: Duration,
+    keys: Arc<MemoryKeys>,
+    through: Arc<dyn KeyStore>,
+) -> Rig {
+    let sink = Arc::new(Collector::default());
     let ticks = Arc::new(AtomicI64::new(1_000));
     let engine = Engine::new(EngineConfig {
         store,
-        keys: keys.clone(),
+        keys: through,
         sink: sink.clone(),
         clock: Arc::new(move || ticks.fetch_add(1, Ordering::Relaxed)),
         zone: Arc::new(|| jiff::tz::TimeZone::get("Australia/Melbourne").unwrap()),

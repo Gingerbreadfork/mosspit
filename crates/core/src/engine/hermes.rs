@@ -490,8 +490,11 @@ impl Engine {
 
     fn forget_agent(&self, backend: &BackendId, handle: &str) {
         let key = (backend.clone(), handle.to_owned());
-        lock(&self.inner.backends).remove(&key);
+        let mut backends = lock(&self.inner.backends);
+        backends.remove(&key);
         lock(&self.inner.hermes).remove(&key);
+        self.inner.dropped.fetch_add(1, Ordering::SeqCst);
+        drop(backends);
         lock(&self.inner.listings).remove(&key);
     }
 

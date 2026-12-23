@@ -259,6 +259,9 @@ struct Inner {
     runtime: Option<tokio::runtime::Handle>,
     /// Adapters by backend and Hermes handle, empty for the default agent.
     backends: Mutex<HashMap<(BackendId, String), Arc<dyn Backend>>>,
+    /// How often adapters were dropped because an address or a key changed. Counted under the
+    /// `backends` lock, so one built from what was there before is not kept.
+    dropped: AtomicU64,
     /// The same Hermes adapters, for the calls only Hermes has.
     hermes: Mutex<HashMap<(BackendId, String), Arc<HermesBackend>>>,
     /// Each Hermes agent's sessions as last listed, for what a copy is called and came from.
@@ -267,6 +270,9 @@ struct Inner {
     /// Held while a send or a change of current conversation checks and changes run state,
     /// so a bot never has two conversations that are not at rest.
     switching: Mutex<()>,
+    /// Held while a backend is changed or removed, so no change works from a key another one
+    /// has replaced.
+    changing: tokio::sync::Mutex<()>,
     prices: Mutex<PriceTable>,
     next_id: AtomicU64,
     /// Interview calls in progress, by the id the caller gave.
@@ -482,10 +488,12 @@ impl Engine {
                 interview_timeout: config.interview_timeout,
                 runtime: tokio::runtime::Handle::try_current().ok(),
                 backends: Mutex::new(HashMap::new()),
+                dropped: AtomicU64::new(0),
                 hermes: Mutex::new(HashMap::new()),
                 listings: Mutex::new(HashMap::new()),
                 live: Mutex::new(HashMap::new()),
                 switching: Mutex::new(()),
+                changing: tokio::sync::Mutex::new(()),
                 prices: Mutex::new(prices),
                 next_id: AtomicU64::new(1),
                 interviews: Mutex::new(HashMap::new()),
@@ -637,7 +645,8 @@ impl Engine {
         };
         self.inner.store.save_backend(&record)?;
         log::backend_added(&id, record.kind, log::Endpoint::of(&record.base_url));
-        self.keep_agent(&id, "", built);
+        let dropped = self.inner.dropped.load(Ordering::SeqCst);
+        self.keep_agent(&id, "", built, dropped);
         self.emit_backends();
         self.emit_hermes();
         Ok(self.backend_view(&record))
@@ -666,6 +675,7 @@ impl Engine {
         id: &BackendId,
         change: BackendChange,
     ) -> Result<BackendView, EngineError> {
+        let _changing = self.inner.changing.lock().await;
         let record = self.backend_record(id)?;
         let label = change.label.trim();
         if label.is_empty() {
@@ -703,12 +713,10 @@ impl Engine {
             _ => None,
         };
         let built = build_agent(record.kind, base_url, secret, "", self.timeouts())?;
+        // A new key gets a new name, so the old address never goes with the new key.
         let key_ref = match key {
             Some(key) => {
-                let name = record
-                    .key_ref
-                    .clone()
-                    .unwrap_or_else(|| format!("backend/{id}"));
+                let name = format!("backend/{id}/{}", self.fresh_id("k"));
                 self.with_keys({
                     let name = name.clone();
                     move |keys| keys.set(&name, &key)
@@ -719,31 +727,20 @@ impl Engine {
             None if forget => None,
             None => record.key_ref.clone(),
         };
-        {
-            let _switching = lock(&self.inner.switching);
-            self.ensure_backend_idle(id)?;
-            self.inner
-                .store
-                .update_backend(id, label, base_url, key_ref.as_deref())?;
-            lock(&self.inner.backends).retain(|(backend, _), _| backend != id);
-            lock(&self.inner.hermes).retain(|(backend, _), _| backend != id);
-            let sessions: HashSet<SessionId> = self
-                .inner
-                .store
-                .sessions()?
-                .into_iter()
-                .filter(|session| &session.backend == id)
-                .map(|session| session.id)
-                .collect();
-            for (session, state) in lock(&self.inner.live).iter_mut() {
-                if sessions.contains(session) {
-                    state.adapter = None;
-                }
+        if let Err(error) = self.switch_backend(id, label, base_url, key_ref.as_deref(), built) {
+            if replaced && let Some(name) = key_ref {
+                let _ = self.with_keys(move |keys| keys.delete(&name)).await;
             }
-            self.keep_agent(id, "", built);
+            return Err(error);
         }
-        if forget && let Some(name) = record.key_ref {
-            self.with_keys(move |keys| keys.delete(&name)).await?;
+        if (forget || replaced)
+            && let Some(name) = record.key_ref
+        {
+            let deleted = self.with_keys(move |keys| keys.delete(&name)).await;
+            // A replaced key that can't be deleted is only left unused.
+            if forget {
+                deleted?;
+            }
         }
         let at = moved.then(|| log::Endpoint::of(base_url));
         let what = if forget {
@@ -756,6 +753,41 @@ impl Engine {
         log::backend_changed(id, record.kind, at, what);
         self.emit_renamed();
         Ok(self.backend_view(&self.backend_record(id)?))
+    }
+
+    /// Stores a backend's new address and key together and has its next turn use `built`, unless
+    /// a turn on it is open.
+    fn switch_backend(
+        &self,
+        id: &BackendId,
+        label: &str,
+        base_url: &str,
+        key_ref: Option<&str>,
+        built: Built,
+    ) -> Result<(), EngineError> {
+        let _switching = lock(&self.inner.switching);
+        self.ensure_backend_idle(id)?;
+        let store = &self.inner.store;
+        let sessions: HashSet<SessionId> = store
+            .sessions()?
+            .into_iter()
+            .filter(|session| &session.backend == id)
+            .map(|session| session.id)
+            .collect();
+        store.update_backend(id, label, base_url, key_ref)?;
+        let dropped = {
+            let mut backends = lock(&self.inner.backends);
+            backends.retain(|(backend, _), _| backend != id);
+            lock(&self.inner.hermes).retain(|(backend, _), _| backend != id);
+            self.inner.dropped.fetch_add(1, Ordering::SeqCst) + 1
+        };
+        for (session, state) in lock(&self.inner.live).iter_mut() {
+            if sessions.contains(session) {
+                state.adapter = None;
+            }
+        }
+        self.keep_agent(id, "", built, dropped);
+        Ok(())
     }
 
     /// Tells the UI about every view that shows a backend's name.
@@ -805,6 +837,7 @@ impl Engine {
 
     /// Removes a backend and its key. Refused while any bot still uses it.
     pub async fn remove_backend(&self, id: &BackendId) -> Result<(), EngineError> {
+        let _changing = self.inner.changing.lock().await;
         let record = self.backend_record(id)?;
         let users: Vec<String> = self
             .inner
@@ -3927,6 +3960,7 @@ impl Engine {
     /// server's default agent.
     async fn agent(&self, id: &BackendId, handle: &str) -> Result<Arc<dyn Backend>, EngineError> {
         let key = (id.clone(), handle.to_owned());
+        let dropped = self.inner.dropped.load(Ordering::SeqCst);
         if let Some(backend) = lock(&self.inner.backends).get(&key) {
             return Ok(backend.clone());
         }
@@ -3962,21 +3996,35 @@ impl Engine {
             handle,
             self.timeouts(),
         )?;
-        Ok(self.keep_agent(id, handle, built))
+        match self.keep_agent(id, handle, built, dropped) {
+            Some(kept) => Ok(kept),
+            // The address or key may have changed meanwhile, so it is built again.
+            None => Box::pin(self.agent(id, handle)).await,
+        }
     }
 
-    /// Keeps a new adapter for later calls unless one was kept meanwhile. Returns the kept one.
-    fn keep_agent(&self, id: &BackendId, handle: &str, built: Built) -> Arc<dyn Backend> {
+    /// Keeps a new adapter for later calls unless one was kept meanwhile. Returns the kept one,
+    /// or none when adapters were dropped since the count was `dropped`.
+    fn keep_agent(
+        &self,
+        id: &BackendId,
+        handle: &str,
+        built: Built,
+        dropped: u64,
+    ) -> Option<Arc<dyn Backend>> {
         let key = (id.clone(), handle.to_owned());
         let mut backends = lock(&self.inner.backends);
+        if self.inner.dropped.load(Ordering::SeqCst) != dropped {
+            return None;
+        }
         if let Some(kept) = backends.get(&key) {
-            return kept.clone();
+            return Some(kept.clone());
         }
         if let Some(hermes) = built.1 {
             lock(&self.inner.hermes).insert(key.clone(), hermes);
         }
         backends.insert(key, built.0.clone());
-        built.0
+        Some(built.0)
     }
 
     /// Runs a key store call on a blocking thread, since it can wait on an unlock prompt.
