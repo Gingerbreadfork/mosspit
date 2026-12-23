@@ -946,18 +946,34 @@ impl Store {
         Ok(out)
     }
 
-    /// Deletes a bot with all its conversations and the usage kept from deleted ones.
-    pub fn delete_bot(&self, id: &BotId) -> Result<(), StoreError> {
+    /// Deletes a bot with all its conversations, the usage kept from deleted ones, and its
+    /// schedules with their runs. A run another bot made keeps its usage under that bot.
+    /// Returns the conversations deleted.
+    pub fn delete_bot(&self, id: &BotId) -> Result<Vec<SessionRecord>, StoreError> {
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // Its conversations follow through ON DELETE CASCADE.
+        let mut deleted = Vec::new();
+        {
+            let mut stmt = tx.prepare(&format!(
+                "SELECT {SESSION_COLUMNS} FROM sessions WHERE bot = ?1
+                    OR schedule IN (SELECT id FROM schedules WHERE bot = ?1)"
+            ))?;
+            let mut rows = stmt.query(params![id.as_str()])?;
+            while let Some(row) = rows.next()? {
+                deleted.push(session_from_row(row)?);
+            }
+        }
+        for session in deleted.iter().filter(|s| s.bot.as_ref() != Some(id)) {
+            delete_keeping_usage(&tx, &session.id)?;
+        }
+        // Its own conversations follow through ON DELETE CASCADE.
         tx.execute("DELETE FROM bots WHERE id = ?1", params![id.as_str()])?;
         tx.execute(
             "DELETE FROM kept_usage WHERE bot = ?1",
             params![id.as_str()],
         )?;
         tx.commit()?;
-        Ok(())
+        Ok(deleted)
     }
 
     // Hermes bots

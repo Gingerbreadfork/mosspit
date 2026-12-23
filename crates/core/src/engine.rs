@@ -1235,9 +1235,7 @@ impl Engine {
         let taken: Vec<(SessionRecord, Option<Live>)> = {
             // No turn can start while this is held, so none is left out of the stops below.
             let _switching = lock(&self.inner.switching);
-            let mut sessions = self.inner.store.sessions()?;
-            sessions.retain(|record| record.bot.as_ref() == Some(id));
-            self.inner.store.delete_bot(id)?;
+            let sessions = self.inner.store.delete_bot(id)?;
             let mut live = lock(&self.inner.live);
             let taken = sessions
                 .into_iter()

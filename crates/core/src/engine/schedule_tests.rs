@@ -1496,6 +1496,63 @@ async fn deleting_a_bot_or_its_backend_removes_its_schedules() {
     rig.pass().await;
 }
 
+/// The schedule was Fern's before it was Reed's, so Fern ran some of its runs.
+#[tokio::test]
+async fn deleting_a_bot_takes_the_runs_another_bot_made_for_its_schedule() {
+    let rig = timed(Store::open_in_memory().unwrap(), "2026-06-10T08:00+10:00");
+    let fake = Fake::start(BackendKind::Hermes).await;
+    let bot = fern(&rig, &fake).await;
+    let reed = rig
+        .engine
+        .new_bot(NewBot {
+            handle: String::new(),
+            backend: bot.backend.clone(),
+            name: "Reed".into(),
+            model: None,
+            density: Density::Desk,
+            role: String::new(),
+            instructions: String::new(),
+            look: String::new(),
+            codex: None,
+            agent: None,
+            group: None,
+        })
+        .unwrap();
+    let id = rig.make(&bot.id, daily(9, 0), CatchUp::RunLate);
+    fake.answer("Done.");
+    rig.engine.run_schedule_now(&id).await.unwrap();
+    rig.wait_run(&id, RunState::Done).await;
+    fake.hang();
+    rig.engine.run_schedule_now(&id).await.unwrap();
+    let running = rig.latest_session(&id);
+    rig.wait_for_text(&running, "Bot: Looking").await;
+    let changed = draft(
+        &reed.id,
+        "Morning build check",
+        daily(9, 0),
+        CatchUp::RunLate,
+    );
+    rig.engine.edit_schedule(&id, changed).unwrap();
+    let store = &rig.engine.inner.store;
+    let spent = store.usage_for_bot(&bot.id).unwrap();
+    assert_eq!(spent.len(), 1);
+
+    fake.server
+        .enqueue(Reply::json(200, r#"{"status":"stopping"}"#));
+    rig.engine.delete_bot(&reed.id).await.unwrap();
+    assert!(rig.engine.schedules().unwrap().is_empty());
+    assert!(store.run_sessions(&id).unwrap().is_empty());
+    assert!(!lock(&rig.engine.inner.live).contains_key(&running));
+    let requests = fake.server.requests();
+    assert!(requests.iter().any(|r| r.path.ends_with("/stop")));
+    assert!(rig.moments().contains(&Moment::BotDeleted {
+        bot: BotId::new(running.as_str())
+    }));
+    // Fern keeps its own conversation and what its runs cost.
+    assert!(store.session(&bot.conversation).unwrap().is_some());
+    assert_eq!(store.usage_for_bot(&bot.id).unwrap(), spent);
+}
+
 #[tokio::test]
 async fn a_schedule_due_while_its_bot_is_deleted_leaves_no_run_working() {
     let rig = timed(Store::open_in_memory().unwrap(), "2026-06-10T08:00+10:00");

@@ -2103,10 +2103,42 @@ fn deleting_a_bot_takes_its_schedules_and_their_runs() {
         Err(StoreError::NotFound(_))
     ));
 
-    store.delete_bot(&BotId::new("m1")).unwrap();
+    let deleted = store.delete_bot(&BotId::new("m1")).unwrap();
+    assert_eq!(deleted.len(), 2);
     assert!(store.schedules().unwrap().is_empty());
     assert_eq!(store.run(run).unwrap(), None);
     assert_eq!(store.session(&sid("r1")).unwrap(), None);
+}
+
+#[test]
+fn deleting_a_bot_takes_the_runs_of_its_schedules_whichever_bot_made_them() {
+    let store = store_with_bot();
+    store
+        .create_bot(&bot("m2"), &conversation("k1", "m2", 50))
+        .unwrap();
+    let mut schedule = schedule_record("p1", "m2");
+    store.save_schedule(&schedule).unwrap();
+    let run = store
+        .add_run(&schedule, &run_at(1_000, RunKind::Claimed))
+        .unwrap();
+    let mut made = conversation("r1", "m2", 1_005);
+    made.schedule = "p1".into();
+    store.start_run(run, &made).unwrap();
+    store.record_usage(&usage("r1", "t1", 1_007, 40)).unwrap();
+    schedule.bot = BotId::new("m1");
+    store.save_schedule(&schedule).unwrap();
+
+    let deleted = store.delete_bot(&BotId::new("m1")).unwrap();
+    let mut ids: Vec<&str> = deleted.iter().map(|session| session.id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["c1", "r1"]);
+    assert_eq!(store.session(&sid("r1")).unwrap(), None);
+    assert!(store.session(&sid("k1")).unwrap().is_some());
+    // The other bot still spent what its run cost.
+    assert_eq!(
+        store.usage_for_bot(&BotId::new("m2")).unwrap(),
+        [usage("r1", "t1", 1_007, 40)]
+    );
 }
 
 #[test]
