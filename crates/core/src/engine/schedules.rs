@@ -282,7 +282,6 @@ impl Engine {
         else {
             return Err(not_found("schedule", &record.id));
         };
-        log::run_started(id, log::RunStart::ByHand);
         self.start_run(&record, run).await
     }
 
@@ -373,10 +372,13 @@ impl Engine {
     /// Handles everything due at this instant: each schedule whose time has come runs, is
     /// skipped or is recorded as missed, and its next due time is saved first. Schedules due
     /// together start a gap apart. The first pass after the app starts also settles runs
-    /// left half started when it last closed.
+    /// left half started when it last closed, and the pass after one that failed tries again
+    /// what it couldn't start.
     pub async fn schedule_pass(&self) -> Result<(), EngineError> {
-        if !self.inner.passed.swap(true, Ordering::SeqCst) {
-            self.settle_left_over().await?;
+        let mut settled = Ok(());
+        if !self.inner.passed.load(Ordering::SeqCst) {
+            settled = self.settle_left_over().await;
+            self.inner.passed.store(settled.is_ok(), Ordering::SeqCst);
         }
         let now = self.now();
         let zone = self.zone();
@@ -406,14 +408,19 @@ impl Engine {
         let mut started = 0;
         for (_, _, id) in due {
             changed = true;
-            if self.fire(&id, now, started > 0).await? {
-                started += 1;
+            match self.fire(&id, now, started > 0).await {
+                Ok(true) => started += 1,
+                Ok(false) => {}
+                Err(error) => {
+                    self.inner.passed.store(false, Ordering::SeqCst);
+                    settled = Err(error);
+                }
             }
         }
         if changed {
             self.emit_schedules();
         }
-        Ok(())
+        settled
     }
 
     /// How long the scheduler may wait before its next pass: until the next due time, and
@@ -440,10 +447,16 @@ impl Engine {
     /// Runs passes for as long as the app runs. Call it once, after recovery, and only in the
     /// copy of the app that holds the scheduler lock.
     pub async fn run_scheduler(self) {
+        let mut printed = None;
         loop {
-            if let Err(error) = self.schedule_pass().await {
+            // An error that comes back on every pass is printed once.
+            let error = self.schedule_pass().await.err().map(|e| e.to_string());
+            if let Some(error) = &error
+                && printed.as_ref() != Some(error)
+            {
                 eprintln!("couldn't run the schedules: {error}");
             }
+            printed = error;
             let wait = self.scheduler_wait();
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
@@ -513,7 +526,7 @@ impl Engine {
                 claimed = true;
                 (RunKind::Claimed, "")
             };
-            noted = Some((kind, late));
+            noted = Some(kind);
             Change::Record(NewRun {
                 due_ms: due,
                 at_ms: if claimed { at_ms } else { now },
@@ -523,14 +536,11 @@ impl Engine {
                 reason: reason.to_owned(),
             })
         })?;
-        if let (Some((_, Some(_))), Some((kind, late))) = (&updated, noted) {
+        if let (Some((_, Some(_))), Some(kind)) = (&updated, noted) {
             match kind {
                 RunKind::Missed => log::run_missed(id),
                 RunKind::Skipped => log::run_skipped(id),
-                RunKind::Claimed | RunKind::Ran if late => {
-                    log::run_started(id, log::RunStart::Late);
-                }
-                RunKind::Claimed | RunKind::Ran => log::run_started(id, log::RunStart::OnTime),
+                RunKind::Claimed | RunKind::Ran => {}
             }
         }
         Ok(match updated {
@@ -543,7 +553,22 @@ impl Engine {
     /// identity, backend and model as they are now.
     async fn start_run(&self, schedule: &ScheduleRecord, run: i64) -> Result<(), EngineError> {
         let session = self.open_run(schedule, run)?;
-        self.send_run(&session, &schedule.message).await
+        self.send_run(&session, &schedule.message).await?;
+        self.log_started(run);
+        Ok(())
+    }
+
+    /// Tells the log how a run started, once it has.
+    fn log_started(&self, run: i64) {
+        let Ok(Some(run)) = self.inner.store.run(run) else {
+            return;
+        };
+        let start = match (run.late, run.manual) {
+            (true, _) => log::RunStart::Late,
+            (false, true) => log::RunStart::ByHand,
+            (false, false) => log::RunStart::OnTime,
+        };
+        log::run_started(&run.schedule, start);
     }
 
     /// Makes a claimed run's conversation, which belongs to the schedule's bot.
@@ -561,7 +586,8 @@ impl Engine {
         Ok(session.id)
     }
 
-    /// Sends a run's message. A send refused outright ends the run stuck with the reason.
+    /// Sends a run's message. A send refused outright ends the run stuck with the reason, which
+    /// is saved first: a run with nothing in its conversation is tried again.
     async fn send_run(&self, session: &SessionId, message: &str) -> Result<(), EngineError> {
         let record = self.session_record(session)?;
         let refused = match self.no_schedules(&record.backend)? {
@@ -570,62 +596,85 @@ impl Engine {
         };
         if let Err(error) = refused {
             let reason = error.to_string();
-            self.fail_turn(session, &reason, Failure::of_engine(&error));
             self.run_ended(session, RunOutcome::Stuck, &error_detail(&reason))?;
+            self.fail_turn(session, &reason, Failure::of_engine(&error));
             return Ok(());
         }
         if let Err(error) = self.send(session, message).await {
             let reason = error.to_string();
-            self.fail_turn(session, &reason, Failure::of_engine(&error));
             self.run_ended(session, RunOutcome::Stuck, &error_detail(&reason))?;
+            self.fail_turn(session, &reason, Failure::of_engine(&error));
         }
         Ok(())
     }
 
     /// Settles what the last time the app ran left half done: an occurrence claimed whose run
-    /// never started, or a run whose message was never sent. Each runs now, late, or is
-    /// recorded as missed, as its schedule's setting says.
+    /// never started, or a run whose message was never sent. A run that failed to start since
+    /// is settled too. Each runs now, or is recorded as missed when it is late and its schedule
+    /// skips late runs. One that fails holds up no other, and the error is returned at the end.
     async fn settle_left_over(&self) -> Result<(), EngineError> {
         let _starting = self.inner.starting.lock().await;
         let store = &self.inner.store;
+        let mut settled = Ok(());
         for run in store.claimed_runs()? {
-            let Some(record) = self.runnable(&run)? else {
-                store.settle_run(run.id, RunKind::Missed, "")?;
-                log::run_missed(&run.schedule);
-                continue;
-            };
-            store.mark_late(run.id)?;
-            log::run_started(&run.schedule, log::RunStart::Late);
-            self.start_run(&record, run.id).await?;
+            if let Err(error) = self.settle_claimed(&run).await {
+                settled = Err(error);
+            }
         }
         for run in store.unsent_runs()? {
-            let Some(session) = run.session.clone() else {
-                continue;
-            };
-            match self.runnable(&run)? {
-                Some(record) => {
-                    store.mark_late(run.id)?;
-                    log::run_started(&run.schedule, log::RunStart::Late);
-                    self.send_run(&session, &record.message).await?;
-                }
-                None => {
-                    lock(&self.inner.live).remove(&session);
-                    store.delete_conversation(&session)?;
-                    store.settle_run(run.id, RunKind::Missed, "")?;
-                    log::run_missed(&run.schedule);
-                }
+            if let Err(error) = self.settle_unsent(&run).await {
+                settled = Err(error);
+            }
+        }
+        settled
+    }
+
+    async fn settle_claimed(&self, run: &RunRecord) -> Result<(), EngineError> {
+        let store = &self.inner.store;
+        let Some(record) = self.runnable(run)? else {
+            store.settle_run(run.id, RunKind::Missed, "")?;
+            log::run_missed(&run.schedule);
+            return Ok(());
+        };
+        self.start_run(&record, run.id).await
+    }
+
+    async fn settle_unsent(&self, run: &RunRecord) -> Result<(), EngineError> {
+        let store = &self.inner.store;
+        let Some(session) = &run.session else {
+            return Ok(());
+        };
+        match self.runnable(run)? {
+            Some(record) => {
+                self.send_run(session, &record.message).await?;
+                self.log_started(run.id);
+            }
+            None => {
+                // Recorded first, since the run is no longer found once its conversation is gone.
+                store.settle_run(run.id, RunKind::Missed, "")?;
+                lock(&self.inner.live).remove(session);
+                store.delete_conversation(session)?;
+                log::run_missed(&run.schedule);
             }
         }
         Ok(())
     }
 
-    /// The schedule of a half-started run when that run should still happen.
+    /// The schedule of a half-started run when that run should still happen. The run is marked
+    /// late if by now it is.
     fn runnable(&self, run: &RunRecord) -> Result<Option<ScheduleRecord>, EngineError> {
         let Some(record) = self.inner.store.schedule(&run.schedule)? else {
             return Ok(None);
         };
-        let wanted = run.manual || record.catch_up == CatchUp::RunLate;
-        Ok((wanted && !record.paused && !self.last_run_going(&record.id)?).then_some(record))
+        let late = self.now() - run.due_ms > LATE_AFTER_MS;
+        let wanted = run.manual || !late || record.catch_up == CatchUp::RunLate;
+        if !wanted || record.paused || self.last_run_going(&record.id)? {
+            return Ok(None);
+        }
+        if late {
+            self.inner.store.mark_late(run.id)?;
+        }
+        Ok(Some(record))
     }
 
     /// Whether a schedule's newest run is working or waiting on the person.

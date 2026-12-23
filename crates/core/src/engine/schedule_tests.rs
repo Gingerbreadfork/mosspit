@@ -573,9 +573,10 @@ async fn a_restart_after_the_run_s_conversation_was_made_sends_its_message_once(
         second.pass().await;
         second.wait_run(&id, RunState::Done).await;
         assert_eq!(second.latest_session(&id), session);
+        // A minute after its time is still on time.
         assert_eq!(
             second.runs(&id),
-            [(RunEnding::Finished, true, String::new())]
+            [(RunEnding::Finished, false, String::new())]
         );
         second.pass().await;
         assert_eq!(fake.messages(), [MESSAGE]);
@@ -679,6 +680,215 @@ async fn a_run_that_cannot_be_read_after_a_restart_ends_stuck() {
         second.runs(&id),
         [(RunEnding::Stuck, false, error_detail(CUT_SHORT))]
     );
+    assert_eq!(fake.messages(), [MESSAGE]);
+}
+
+/// Makes the database refuse some changes to the runs, until the trigger is dropped.
+fn refuse(path: &std::path::Path, changes: &str) -> rusqlite::Connection {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.execute_batch(&format!(
+        "CREATE TRIGGER refuse BEFORE UPDATE {changes}
+         BEGIN SELECT RAISE(ABORT, 'refused'); END;"
+    ))
+    .unwrap();
+    conn
+}
+
+#[tokio::test]
+async fn a_left_over_run_that_fails_holds_up_no_other_and_is_tried_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    let fake = Fake::start(BackendKind::OpenAi).await;
+    let first = timed(Store::open(&path).unwrap(), "2026-06-10T08:00+10:00");
+    let bot = fern(&first, &fake).await;
+    let failing = first.make(&bot.id, daily(9, 0), CatchUp::RunLate);
+    let other = first.make_named(&bot.id, "Inbox sweep", daily(9, 0), CatchUp::RunLate);
+    let due = first.make_named(&bot.id, "Backup check", daily(9, 30), CatchUp::RunLate);
+    first.set("2026-06-10T09:00:05+10:00");
+    let (_, run) = first
+        .engine
+        .claim(&failing, first.at(), false)
+        .await
+        .unwrap()
+        .unwrap();
+    let claimed = first.engine.claim(&other, first.at(), false).await;
+    assert!(claimed.unwrap().is_some());
+    drop(first);
+
+    let second = timed(Store::open(&path).unwrap(), "2026-06-10T09:30+10:00");
+    second.engine.recover().await.unwrap();
+    let database = refuse(&path, &format!("ON schedule_runs WHEN OLD.id = {run}"));
+    fake.answer("Swept.");
+    fake.answer("Backed up.");
+    assert!(second.engine.schedule_pass().await.is_err());
+    for id in [&other, &due] {
+        second.wait_run(id, RunState::Done).await;
+        assert_eq!(second.runs(id)[0].0, RunEnding::Finished);
+    }
+    assert_eq!(second.run_state(&failing), None);
+    assert!(second.engine.schedule_pass().await.is_err());
+    assert_eq!(fake.messages().len(), 2);
+
+    // Once it can be settled it runs, late and only once.
+    database.execute_batch("DROP TRIGGER refuse").unwrap();
+    fake.answer("Built.");
+    second.pass().await;
+    second.wait_run(&failing, RunState::Done).await;
+    second.pass().await;
+    assert_eq!(
+        second.runs(&failing),
+        [(RunEnding::Finished, true, String::new())]
+    );
+    assert_eq!(second.runs(&other).len(), 1);
+    assert_eq!(second.runs(&due).len(), 1);
+    assert_eq!(fake.messages().len(), 3);
+}
+
+#[tokio::test]
+async fn a_run_never_sent_is_recorded_once_the_record_can_be_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    let fake = Fake::start(BackendKind::OpenAi).await;
+    let first = timed(Store::open(&path).unwrap(), "2026-06-10T08:00+10:00");
+    let bot = fern(&first, &fake).await;
+    let missed = first.make(&bot.id, daily(9, 0), CatchUp::Skip);
+    let refused = first.make_named(&bot.id, "Inbox sweep", daily(9, 0), CatchUp::RunLate);
+    first.set("2026-06-10T09:00:05+10:00");
+    for id in [&missed, &refused] {
+        let claimed = first.engine.claim(id, first.at(), false).await.unwrap();
+        let (record, run) = claimed.unwrap();
+        first.engine.open_run(&record, run).unwrap();
+    }
+    // The bot's backend is now one that takes no schedules, so its run is refused.
+    let store = &first.engine.inner.store;
+    let mut backend = store.backends().unwrap().remove(0);
+    backend.kind = BackendKind::Acp;
+    backend.agent = "antigravity".into();
+    store.save_backend(&backend).unwrap();
+    drop(first);
+
+    let second = timed(Store::open(&path).unwrap(), "2026-06-10T09:10+10:00");
+    second.engine.recover().await.unwrap();
+    let database = refuse(
+        &path,
+        "OF kind, outcome ON schedule_runs WHEN NEW.kind = 'missed' OR NEW.outcome = 'stuck'",
+    );
+    assert!(second.engine.schedule_pass().await.is_err());
+    database.execute_batch("DROP TRIGGER refuse").unwrap();
+    second.pass().await;
+
+    assert_eq!(second.runs(&missed)[0].0, RunEnding::Missed);
+    let (ending, _, reason) = second.runs(&refused).remove(0);
+    assert_eq!(ending, RunEnding::Stuck);
+    assert!(reason.starts_with("Google Antigravity's terms"), "{reason}");
+    assert!(fake.messages().is_empty());
+}
+
+/// A daily schedule for 09:00 whose run is claimed on time but can't start while the returned
+/// connection's trigger is there. Nothing was left over when the app opened.
+async fn failing_start(
+    path: &std::path::Path,
+    fake: &Fake,
+    catch_up: CatchUp,
+) -> (Timed, ScheduleId, rusqlite::Connection) {
+    let rig = timed(Store::open(path).unwrap(), "2026-06-10T08:00+10:00");
+    let bot = fern(&rig, fake).await;
+    let id = rig.make(&bot.id, daily(9, 0), catch_up);
+    rig.pass().await;
+    let when = format!("NEW.kind = 'ran' AND NEW.schedule = '{id}'");
+    let database = refuse(path, &format!("OF kind ON schedule_runs WHEN {when}"));
+    rig.set("2026-06-10T09:00:05+10:00");
+    (rig, id, database)
+}
+
+#[tokio::test]
+async fn a_run_that_fails_to_start_runs_on_the_next_pass_and_is_not_late() {
+    for catch_up in [CatchUp::RunLate, CatchUp::Skip] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mosspit.db");
+        let fake = Fake::start(BackendKind::OpenAi).await;
+        let (rig, id, database) = failing_start(&path, &fake, catch_up).await;
+        let bot = rig.view(&id).bot;
+        let other = rig.make_named(&bot, "Inbox sweep", daily(9, 1), CatchUp::Skip);
+        rig.set("2026-06-10T09:01:10+10:00");
+
+        // The one due after it starts in the same pass.
+        fake.answer("Swept.");
+        assert!(rig.engine.schedule_pass().await.is_err());
+        rig.wait_run(&other, RunState::Done).await;
+        assert_eq!(rig.run_state(&id), None);
+        rig.engine.pause_schedule(&other).unwrap();
+
+        database.execute_batch("DROP TRIGGER refuse").unwrap();
+        fake.answer("Built.");
+        rig.set("2026-06-10T09:01:40+10:00");
+        rig.pass().await;
+        rig.wait_run(&id, RunState::Done).await;
+        rig.set("2026-06-10T09:02:10+10:00");
+        rig.pass().await;
+        assert_eq!(rig.runs(&id), [(RunEnding::Finished, false, String::new())]);
+        assert_eq!(fake.messages().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn a_run_that_cannot_start_until_it_is_late_follows_the_rule_for_late_runs() {
+    for (catch_up, ending, late, sent) in [
+        (CatchUp::RunLate, RunEnding::Finished, true, 1),
+        (CatchUp::Skip, RunEnding::Missed, false, 0),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mosspit.db");
+        let fake = Fake::start(BackendKind::OpenAi).await;
+        let (rig, id, database) = failing_start(&path, &fake, catch_up).await;
+        assert!(rig.engine.schedule_pass().await.is_err());
+        rig.set("2026-06-10T09:02+10:00");
+        assert!(rig.engine.schedule_pass().await.is_err());
+
+        database.execute_batch("DROP TRIGGER refuse").unwrap();
+        if sent > 0 {
+            fake.answer("Built.");
+        }
+        rig.set("2026-06-10T09:02:01+10:00");
+        rig.pass().await;
+        if sent > 0 {
+            rig.wait_run(&id, RunState::Done).await;
+        }
+        rig.pass().await;
+        assert_eq!(rig.runs(&id), [(ending, late, String::new())]);
+        assert_eq!(fake.messages().len(), sent);
+    }
+}
+
+#[tokio::test]
+async fn a_run_that_keeps_failing_to_start_is_logged_once_when_it_does() {
+    let (events, _guard) = crate::log::capture::start();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mosspit.db");
+    let fake = Fake::start(BackendKind::OpenAi).await;
+    let (rig, id, database) = failing_start(&path, &fake, CatchUp::RunLate).await;
+    let logged = || -> Vec<String> {
+        let all = events.all();
+        let about = all
+            .iter()
+            .filter(|captured| captured.field("schedule") == Some(id.as_str()));
+        about.map(|captured| captured.event.clone()).collect()
+    };
+    let moments = rig.moments().len();
+
+    for at in ["09:00:05", "09:00:35", "09:05:00", "09:05:30"] {
+        rig.set(&format!("2026-06-10T{at}+10:00"));
+        assert!(rig.engine.schedule_pass().await.is_err());
+    }
+    assert_eq!(logged(), Vec::<String>::new());
+    assert_eq!(rig.moments().len(), moments);
+
+    database.execute_batch("DROP TRIGGER refuse").unwrap();
+    fake.answer("Built.");
+    rig.pass().await;
+    rig.wait_run(&id, RunState::Done).await;
+    rig.pass().await;
+    assert_eq!(logged(), ["run_started_late"]);
     assert_eq!(fake.messages(), [MESSAGE]);
 }
 

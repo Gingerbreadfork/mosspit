@@ -279,7 +279,8 @@ struct Inner {
     interviews: Mutex<HashMap<String, Arc<InterviewCall>>>,
     /// Whether times in words use a 12-hour clock.
     hour12: AtomicBool,
-    /// Set once the scheduler has made its first pass since the app started.
+    /// Set once a pass has settled every run left half started, and cleared when one fails to
+    /// start, so the next pass settles it.
     passed: AtomicBool,
     /// Wakes the scheduler early when a schedule changes.
     wake: tokio::sync::Notify,
