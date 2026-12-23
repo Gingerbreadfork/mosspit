@@ -690,6 +690,56 @@ async fn try_again_follows_claude_code_keeping_its_record() {
 }
 
 #[tokio::test]
+async fn a_move_made_from_any_thread_lets_the_process_go() {
+    let mut rig = rig();
+    let backend = rig.backend(subscription()).await;
+    let bot = rig.bot(&backend);
+    let session = bot.conversation.clone();
+    let chat = BackendId::new("chat");
+    rig.engine
+        .inner
+        .store
+        .save_backend(&BackendRecord {
+            id: chat.clone(),
+            kind: BackendKind::OpenAi,
+            label: "Chat".into(),
+            base_url: "http://127.0.0.1:1".into(),
+            key_ref: None,
+            capabilities: None,
+            note_on: true,
+            note: None,
+            agent: String::new(),
+            command: None,
+        })
+        .unwrap();
+    rig.engine
+        .send(&session, "Say hello in five words.")
+        .await
+        .unwrap();
+    let mut replay = rig.process(FIRST).await;
+    replay.play(2..=23).await;
+    rig.wait_for(&session, RunState::Done).await;
+
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            rig.engine
+                .move_bot(
+                    &bot.id,
+                    MoveBot {
+                        backend: chat,
+                        handle: None,
+                        model: Some("test-model".into()),
+                        options: None,
+                    },
+                )
+                .unwrap()
+        });
+    });
+    let closed = tokio::time::timeout(Duration::from_secs(2), replay.peer.closed()).await;
+    assert_eq!(closed, Ok(true), "the process is stopped");
+}
+
+#[tokio::test]
 async fn an_effort_set_while_claude_code_works_starts_it_again_for_the_next_turn() {
     let mut rig = rig();
     let backend = rig.backend(subscription()).await;

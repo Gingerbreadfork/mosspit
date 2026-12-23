@@ -255,6 +255,8 @@ struct Inner {
     idle_timeout: Duration,
     keepalive_timeout: Duration,
     interview_timeout: Duration,
+    /// The runtime the engine was made on, for work started from a thread outside it.
+    runtime: Option<tokio::runtime::Handle>,
     /// Adapters by backend and Hermes handle, empty for the default agent.
     backends: Mutex<HashMap<(BackendId, String), Arc<dyn Backend>>>,
     /// The same Hermes adapters, for the calls only Hermes has.
@@ -478,6 +480,7 @@ impl Engine {
                 idle_timeout: config.idle_timeout,
                 keepalive_timeout: config.keepalive_timeout,
                 interview_timeout: config.interview_timeout,
+                runtime: tokio::runtime::Handle::try_current().ok(),
                 backends: Mutex::new(HashMap::new()),
                 hermes: Mutex::new(HashMap::new()),
                 listings: Mutex::new(HashMap::new()),
@@ -3643,10 +3646,16 @@ impl Engine {
         }
     }
 
+    /// The runtime to start work on: the caller's, or the engine's own when it has none.
+    fn runtime(&self) -> Option<tokio::runtime::Handle> {
+        let current = tokio::runtime::Handle::try_current().ok();
+        current.or_else(|| self.inner.runtime.clone())
+    }
+
     /// Starts the next turn with the messages that wait, from a task of its own, for a
     /// session no running turn will carry on from.
     fn carry_on_soon(&self, session: &SessionId) {
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        let Some(runtime) = self.runtime() else {
             if let Some(state) = lock(&self.inner.live).get_mut(session) {
                 state.carry = false;
             }

@@ -84,6 +84,9 @@ impl Core {
             folders: data_dir.join(BOT_FOLDERS),
             launcher: Arc::new(launcher),
         };
+        // The engine keeps the runtime it is made on, and the app starts outside it.
+        let runtime = tauri::async_runtime::handle();
+        let _entered = runtime.inner().enter();
         let engine = Engine::new(EngineConfig {
             store,
             keys: Arc::new(SystemKeys::new(KEY_SERVICE)),

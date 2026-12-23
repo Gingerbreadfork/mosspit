@@ -160,7 +160,7 @@ impl Engine {
         let Some(claude) = lock(&self.inner.claude).get(backend).cloned() else {
             return;
         };
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        if let Some(runtime) = self.runtime() {
             runtime.spawn(async move { claude.let_go(&remote).await });
         }
     }

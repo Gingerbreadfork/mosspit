@@ -448,6 +448,33 @@ async fn a_waiting_message_from_a_bot_survives_a_restart() {
     drop(fern_feeds);
 }
 
+/// The window opens conversations from a thread with no runtime of its own.
+#[tokio::test]
+async fn opening_from_any_thread_carries_a_waiting_message_from_a_bot_on() {
+    let rig = rig();
+    let bots = reed_and_fern(&rig, 0, 1);
+    let from = Sender {
+        bot: rig.bot_of(&bots.reed),
+        name: "Reed".into(),
+        look: "Reed".into(),
+        passes: 1,
+        may_pass_to: Vec::new(),
+        passed: Vec::new(),
+    };
+    // As stored when Mosspit closes between the end of a turn and the start of the next.
+    let store = &rig.engine.inner.store;
+    store.add_passed(&bots.fern, POEM, &from, 1).unwrap();
+
+    std::thread::scope(|scope| {
+        scope.spawn(|| rig.engine.open(&bots.fern).unwrap());
+    });
+    until("the message's turn", || sent(&bots.fern_stub).len() == 1).await;
+    assert_eq!(
+        rig.received(&bots.fern),
+        [("Reed".to_owned(), POEM.to_owned())]
+    );
+}
+
 #[tokio::test]
 async fn a_stop_returns_the_persons_messages_but_never_a_bots() {
     let rig = rig();
