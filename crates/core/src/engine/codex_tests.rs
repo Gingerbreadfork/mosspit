@@ -785,6 +785,8 @@ async fn a_turn_cut_off_by_a_restart_is_cut_short_and_the_conversation_carries_o
     assert_eq!(resume["params"]["sandbox"], "read-only");
     peer.reply(&resume, json!({ "thread": { "id": "thread-1" } }))
         .await;
+    let told = peer.expect("thread/inject_items").await;
+    peer.reply(&told, json!({})).await;
     let call = peer.expect("turn/start").await;
     assert_eq!(call["params"]["threadId"], "thread-1");
     peer.reply(&call, json!({ "turn": { "id": "turn-2" } }))
@@ -935,4 +937,54 @@ async fn a_chatgpt_backend_takes_a_new_name_and_nothing_else() {
     assert_eq!(changed.base_url, backend.base_url);
     assert!(!changed.has_key);
     assert!(peer.quiet().await);
+}
+
+#[tokio::test]
+async fn an_edit_to_a_bot_reaches_codex_with_the_next_message() {
+    let mut rig = rig();
+    let (backend, mut peer) = rig.backend().await;
+    let settings = CodexSettings {
+        effort: "high".into(),
+        ..CodexSettings::default()
+    };
+    let bot = rig.bot(&backend, settings);
+    let session = bot.conversation.clone();
+    rig.engine.send(&session, "One").await.unwrap();
+    let (_, first) = begin(&mut peer, "thread-1", "turn-1").await;
+    assert_eq!(first["params"]["model"], "gpt-6.2-sol");
+    assert_eq!(first["params"]["effort"], "high");
+    say(&mut peer, "thread-1", "turn-1", "m-1", "Ok").await;
+    finish(&mut peer, "thread-1", "turn-1", "completed").await;
+    rig.wait_for(&session, RunState::Done).await;
+
+    rig.engine
+        .edit_bot(
+            &bot.id,
+            EditBot {
+                backend: None,
+                handle: String::new(),
+                name: "Reed".into(),
+                model: None,
+                role: "Tidies the notes".into(),
+                instructions: "Answer in French.".into(),
+                look: String::new(),
+                codex: Some(CodexSettings::default()),
+                agent: None,
+            },
+        )
+        .unwrap();
+    rig.engine.send(&session, "Two").await.unwrap();
+    let told = peer.expect("thread/inject_items").await;
+    let text = told["params"]["items"][0]["content"][0]["text"].as_str();
+    assert!(text.unwrap().ends_with("Answer in French."));
+    peer.reply(&told, json!({})).await;
+    let read = peer.expect("config/read").await;
+    peer.reply(
+        &read,
+        json!({ "config": { "model": "gpt-6-astra", "model_reasoning_effort": "low" } }),
+    )
+    .await;
+    let second = peer.expect("turn/start").await;
+    assert_eq!(second["params"]["model"], "gpt-6-astra");
+    assert_eq!(second["params"]["effort"], "low");
 }

@@ -13,6 +13,8 @@ pub mod memory;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -45,6 +47,11 @@ pub const SIGNED_OUT: &str =
 const NO_RUN: &str = "A bot on Codex needs a folder to work in.";
 const THREAD_GONE: &str =
     "Codex no longer has this conversation. Start a new conversation to carry on.";
+/// What goes ahead of instructions given to a thread that has begun. They may be the same as
+/// before, so it doesn't say they changed.
+const CURRENT_INSTRUCTIONS: &str =
+    "These are your current instructions. They replace any earlier ones:";
+const NO_INSTRUCTIONS: &str = "You have no instructions now. Any earlier ones no longer apply.";
 /// The most pages of models read.
 const MODEL_PAGES: usize = 20;
 
@@ -63,6 +70,8 @@ pub struct CodexBackend {
     connection: tokio::sync::Mutex<Option<Arc<Connection>>>,
     account: Arc<Mutex<Account>>,
     turns: Arc<Mutex<Turns>>,
+    /// The threads loaded into the app server, by their ids.
+    threads: Mutex<HashMap<String, ThreadState>>,
     on_change: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -77,6 +86,37 @@ struct Account {
     login: Option<String>,
     /// What was last logged, so a repeated check doesn't log again.
     logged: Option<(bool, Option<bool>, &'static str)>,
+}
+
+/// A model and a thinking effort, each `None` when it is Codex's to choose or isn't known.
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Choice {
+    model: Option<String>,
+    effort: Option<String>,
+}
+
+/// What a thread was last told and put on in this app server.
+#[derive(Clone, Default)]
+struct ThreadState {
+    /// Its instructions, empty for none. `None` while they aren't known.
+    told: Option<String>,
+    /// What it was put on, or was on when it was loaded.
+    on: Choice,
+    /// What the bot itself chose then. `None` while that isn't known.
+    chosen: Option<Choice>,
+}
+
+impl ThreadState {
+    /// Whether the thread may still be on a model, and on an effort, the bot doesn't choose.
+    fn left_on(&self, chosen: &Choice) -> (bool, bool) {
+        let before = self.chosen.as_ref();
+        let model = chosen.model.is_none()
+            && self.on.model.is_some()
+            && before.is_none_or(|before| before.model.is_some());
+        // A default effort can be the model's own, so it is looked up again with the model.
+        let effort = chosen.effort.is_none() && self.on.effort.is_some() && before != Some(chosen);
+        (model, effort)
+    }
 }
 
 impl CodexBackend {
@@ -95,6 +135,7 @@ impl CodexBackend {
             connection: tokio::sync::Mutex::new(None),
             account: Arc::new(Mutex::new(Account::default())),
             turns: Arc::new(Mutex::new(Turns::default())),
+            threads: Mutex::new(HashMap::new()),
             on_change: config.on_change,
         }
     }
@@ -280,6 +321,10 @@ impl CodexBackend {
         }
     }
 
+    fn thread_state<R>(&self, thread: &str, f: impl FnOnce(&mut ThreadState) -> R) -> R {
+        f(lock(&self.threads).entry(thread.to_owned()).or_default())
+    }
+
     /// The thread a turn goes to: the conversation's own, loaded into this app server when
     /// it isn't yet, or a new one.
     async fn thread(
@@ -307,7 +352,18 @@ impl CodexBackend {
                     .call("thread/resume", Value::Object(params))
                     .await
                 {
-                    Ok(_) => {}
+                    Ok(answer) => {
+                        let on = Choice {
+                            model: named(&answer, "/model"),
+                            effort: named(&answer, "/reasoningEffort"),
+                        };
+                        self.thread_state(thread.as_str(), |state| {
+                            *state = ThreadState {
+                                on,
+                                ..ThreadState::default()
+                            };
+                        });
+                    }
                     Err(CallError::Refused(_)) => {
                         return Err(BackendError::InvalidRequest(THREAD_GONE.to_owned()));
                     }
@@ -321,15 +377,128 @@ impl CodexBackend {
                 let answer = connection
                     .call("thread/start", Value::Object(params))
                     .await?;
-                let thread = answer
-                    .pointer("/thread/id")
-                    .and_then(Value::as_str)
-                    .filter(|id| !id.is_empty())
+                let thread = named(&answer, "/thread/id")
                     .ok_or_else(|| BackendError::Protocol("the new thread has no id".to_owned()))?;
-                connection.mark_loaded(thread);
-                Ok(thread.to_owned())
+                let on = Choice {
+                    model: request.model.clone(),
+                    effort: None,
+                };
+                self.thread_state(&thread, |state| {
+                    *state = ThreadState {
+                        told: Some(request.instructions.clone().unwrap_or_default()),
+                        on: on.clone(),
+                        chosen: Some(on),
+                    };
+                });
+                connection.mark_loaded(&thread);
+                Ok(thread)
             }
         }
+    }
+
+    /// Gives a thread the bot's instructions unless it is known to have them. Codex takes no
+    /// new ones on `thread/resume` once a thread has history, so they go in as a message.
+    async fn tell(
+        &self,
+        connection: &Connection,
+        thread: &str,
+        instructions: &str,
+    ) -> Result<(), BackendError> {
+        if self.thread_state(thread, |state| state.told.as_deref() == Some(instructions)) {
+            return Ok(());
+        }
+        let text = if instructions.is_empty() {
+            NO_INSTRUCTIONS.to_owned()
+        } else {
+            format!("{CURRENT_INSTRUCTIONS}\n\n{instructions}")
+        };
+        let params = json!({
+            "threadId": thread,
+            "items": [{
+                "type": "message",
+                "role": "developer",
+                "content": [{ "type": "input_text", "text": text }],
+            }],
+        });
+        match connection.call("thread/inject_items", params).await {
+            Ok(_) => {
+                self.thread_state(thread, |state| state.told = Some(instructions.to_owned()));
+                Ok(())
+            }
+            // An older Codex may not know the call. The next turn tries again.
+            Err(CallError::Refused(_)) => Ok(()),
+            Err(CallError::Failed(error)) => Err(error),
+        }
+    }
+
+    /// The model and effort to send with a turn: the bot's own, and Codex's default for one it
+    /// no longer chooses, since Codex keeps what it was last sent. False when Codex wouldn't
+    /// say what the default is.
+    async fn to_send(
+        &self,
+        connection: &Connection,
+        thread: &str,
+        folder: &Path,
+        chosen: &Choice,
+    ) -> Result<(Choice, bool), BackendError> {
+        let mut send = chosen.clone();
+        let state = self.thread_state(thread, |state| state.clone());
+        let (model, effort) = state.left_on(chosen);
+        if !model && !effort {
+            return Ok((send, true));
+        }
+        let Some(default) = self.defaults(connection, folder, chosen, effort).await? else {
+            return Ok((send, false));
+        };
+        if model && default.model != state.on.model {
+            send.model = default.model;
+        }
+        if effort && default.effort != state.on.effort {
+            send.effort = default.effort;
+        }
+        Ok((send, true))
+    }
+
+    /// What Codex runs a new thread on when the bot leaves its model or effort open: the
+    /// person's own Codex configuration, then the list of models. `None` when Codex won't say.
+    async fn defaults(
+        &self,
+        connection: &Connection,
+        folder: &Path,
+        chosen: &Choice,
+        effort: bool,
+    ) -> Result<Option<Choice>, BackendError> {
+        let config = match connection
+            .call("config/read", json!({ "cwd": folder }))
+            .await
+        {
+            Ok(config) => config,
+            Err(CallError::Refused(_)) => return Ok(None),
+            Err(CallError::Failed(error)) => return Err(error),
+        };
+        let mut default = Choice {
+            model: chosen
+                .model
+                .clone()
+                .or_else(|| named(&config, "/config/model")),
+            effort: named(&config, "/config/model_reasoning_effort"),
+        };
+        if default.model.is_none() || (effort && default.effort.is_none()) {
+            let models = match self.models().await {
+                Ok(models) => models,
+                Err(BackendError::InvalidRequest(_)) => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            let used = match &default.model {
+                Some(model) => models.iter().find(|known| known.id == *model),
+                None => models.first(),
+            };
+            if let Some(used) = used {
+                default.model = Some(used.id.clone());
+                default.effort = default.effort.or_else(|| used.default_effort.clone());
+            }
+        }
+        Ok(Some(default))
     }
 
     /// The thread a turn runs in and the app server that holds it.
@@ -348,6 +517,15 @@ impl CodexBackend {
             .ok_or(BackendError::UnknownTurn)?;
         Ok((thread, connection))
     }
+}
+
+/// The text at `pointer` in an answer, unless it is empty.
+fn named(answer: &Value, pointer: &str) -> Option<String> {
+    answer
+        .pointer(pointer)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
 }
 
 /// The turn's input: its text and its images.
@@ -406,6 +584,15 @@ impl Backend for CodexBackend {
         };
         let connection = self.connection().await?;
         let thread = self.thread(&connection, &request, &run).await?;
+        let instructions = request.instructions.as_deref().unwrap_or_default();
+        self.tell(&connection, &thread, instructions).await?;
+        let chosen = Choice {
+            model: request.model.clone(),
+            effort,
+        };
+        let (send, settled) = self
+            .to_send(&connection, &thread, &run.folder, &chosen)
+            .await?;
 
         // Listening starts before the turn does, since its first messages can come first.
         let (sender, receiver) = mpsc::unbounded_channel();
@@ -417,10 +604,10 @@ impl Backend for CodexBackend {
         params.insert("approvalPolicy".into(), json!(run.access.approval_policy()));
         params.insert("sandboxPolicy".into(), run.access.sandbox_policy());
         params.insert("summary".into(), json!("auto"));
-        if let Some(model) = &request.model {
+        if let Some(model) = &send.model {
             params.insert("model".into(), json!(model));
         }
-        if let Some(effort) = effort {
+        if let Some(effort) = &send.effort {
             params.insert("effort".into(), json!(effort));
         }
         let started = match connection.call("turn/start", Value::Object(params)).await {
@@ -430,11 +617,14 @@ impl Backend for CodexBackend {
                 return Err(error.into());
             }
         };
-        let Some(id) = started
-            .pointer("/turn/id")
-            .and_then(Value::as_str)
-            .filter(|id| !id.is_empty())
-        else {
+        self.thread_state(&thread, |state| {
+            state.on.model = send.model.or(state.on.model.take());
+            state.on.effort = send.effort.or(state.on.effort.take());
+            if settled {
+                state.chosen = Some(chosen);
+            }
+        });
+        let Some(id) = named(&started, "/turn/id") else {
             connection.unroute(&thread, route);
             return Err(BackendError::Protocol("the new turn has no id".to_owned()));
         };

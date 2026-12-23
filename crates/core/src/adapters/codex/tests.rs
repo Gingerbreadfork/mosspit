@@ -1251,6 +1251,15 @@ async fn a_conversation_carries_on_in_its_thread_after_a_restart() {
     assert!(resume["params"].get("config").is_none());
     peer.reply(&resume, json!({ "thread": { "id": "thread-old" } }))
         .await;
+    // Codex keeps to what the thread began with, so the instructions go in again.
+    let told = peer.expect("thread/inject_items").await;
+    assert_eq!(
+        told["params"],
+        json!({ "threadId": "thread-old", "items": [{ "type": "message", "role": "developer",
+            "content": [{ "type": "input_text",
+                "text": "These are your current instructions. They replace any earlier ones:\n\nYour name is Reed." }] }] })
+    );
+    peer.reply(&told, json!({})).await;
     let start = peer.expect("turn/start").await;
     assert_eq!(start["params"]["threadId"], "thread-old");
     peer.reply(&start, json!({ "turn": { "id": "t-2" } })).await;
@@ -1264,6 +1273,248 @@ async fn a_conversation_carries_on_in_its_thread_after_a_restart() {
     );
     peer.reply(&start, json!({ "turn": { "id": "t-3" } })).await;
     task.await.unwrap().unwrap();
+}
+
+/// Answers the next turn's start and lets the turn finish, returning its params.
+async fn next_turn(
+    peer: &mut Peer,
+    task: tokio::task::JoinHandle<Result<Turn, BackendError>>,
+) -> Value {
+    let call = peer.expect("turn/start").await;
+    peer.reply(&call, json!({ "turn": { "id": "turn-n" } }))
+        .await;
+    task.await.unwrap().unwrap();
+    call["params"].clone()
+}
+
+/// Starts a new thread for a request and runs its first turn, returning the turn's params.
+async fn first_turn(rig: &mut Rig, request: &TurnRequest) -> (Peer, Value) {
+    let task = submit(rig, request.clone());
+    let mut peer = rig.launches.next().await;
+    peer.start().await;
+    let start = peer.expect("thread/start").await;
+    peer.reply(
+        &start,
+        json!({ "thread": { "id": "thread-1" }, "model": "gpt-6-astra", "reasoningEffort": "high" }),
+    )
+    .await;
+    let params = next_turn(&mut peer, task).await;
+    (peer, params)
+}
+
+/// Resumes a thread for a request with the model and effort Codex says it is on.
+async fn resumed(
+    rig: &mut Rig,
+    request: &TurnRequest,
+    model: &str,
+    effort: &str,
+) -> (Peer, tokio::task::JoinHandle<Result<Turn, BackendError>>) {
+    let task = submit(rig, request.clone());
+    let mut peer = rig.launches.next().await;
+    peer.start().await;
+    let resume = peer.expect("thread/resume").await;
+    peer.reply(
+        &resume,
+        json!({ "thread": { "id": "thread-1" }, "model": model, "reasoningEffort": effort }),
+    )
+    .await;
+    let told = peer.expect("thread/inject_items").await;
+    peer.reply(&told, json!({})).await;
+    (peer, task)
+}
+
+/// Answers a read of the person's own Codex configuration.
+async fn configured(peer: &mut Peer, folder: &Path, model: Value, effort: Value) {
+    let read = peer.expect("config/read").await;
+    assert_eq!(read["params"], json!({ "cwd": folder }));
+    peer.reply(
+        &read,
+        json!({ "config": { "model": model, "model_reasoning_effort": effort }, "origins": {} }),
+    )
+    .await;
+}
+
+async fn listed(peer: &mut Peer) {
+    let list = peer.expect("model/list").await;
+    peer.reply(
+        &list,
+        json!({ "data": [
+            { "id": "gpt-6-astra", "isDefault": false, "defaultReasoningEffort": "medium" },
+            { "id": "gpt-6.2-sol", "isDefault": true, "defaultReasoningEffort": "low" },
+        ] }),
+    )
+    .await;
+}
+
+fn in_thread(rig: &Rig, model: Option<&str>, effort: Option<&str>) -> TurnRequest {
+    let mut request = request("Go on.", run_in(rig.folder.path(), Access::Read));
+    request.session = Some(SessionId::new("thread-1"));
+    request.model = model.map(str::to_owned);
+    request.codex.as_mut().unwrap().effort = effort.map(str::to_owned);
+    request
+}
+
+#[tokio::test]
+async fn changed_instructions_go_into_the_thread_ahead_of_the_next_turn() {
+    let mut rig = rig();
+    let mut request = in_thread(&rig, None, None);
+    request.instructions = Some("Be brief.".into());
+    let new = TurnRequest {
+        session: None,
+        ..request.clone()
+    };
+    let (mut peer, _) = first_turn(&mut rig, &new).await;
+
+    let task = submit(&rig, request.clone());
+    next_turn(&mut peer, task).await;
+
+    request.instructions = Some("Answer in French.".into());
+    let task = submit(&rig, request.clone());
+    let told = peer.expect("thread/inject_items").await;
+    let text = |told: &Value| told["params"]["items"][0]["content"][0]["text"].clone();
+    assert_eq!(
+        text(&told),
+        "These are your current instructions. They replace any earlier ones:\n\nAnswer in French."
+    );
+    // The turn runs without them when Codex refuses, and the next one tries again.
+    peer.refuse(&told, "unknown method").await;
+    next_turn(&mut peer, task).await;
+    let task = submit(&rig, request.clone());
+    let again = peer.expect("thread/inject_items").await;
+    assert_eq!(again["params"], told["params"]);
+    peer.reply(&again, json!({})).await;
+    next_turn(&mut peer, task).await;
+    let task = submit(&rig, request.clone());
+    next_turn(&mut peer, task).await;
+
+    request.instructions = None;
+    let task = submit(&rig, request.clone());
+    let told = peer.expect("thread/inject_items").await;
+    assert_eq!(
+        text(&told),
+        "You have no instructions now. Any earlier ones no longer apply."
+    );
+    peer.reply(&told, json!({})).await;
+    next_turn(&mut peer, task).await;
+    let task = submit(&rig, request);
+    next_turn(&mut peer, task).await;
+}
+
+#[tokio::test]
+async fn a_bot_back_on_the_default_model_and_effort_puts_its_thread_back_on_them() {
+    let mut rig = rig();
+    let new = TurnRequest {
+        session: None,
+        ..in_thread(&rig, Some("gpt-6-astra"), Some("xhigh"))
+    };
+    let (mut peer, first) = first_turn(&mut rig, &new).await;
+    assert_eq!(first["model"], "gpt-6-astra");
+    assert_eq!(first["effort"], "xhigh");
+
+    // The configuration names neither, so both come from the list of models.
+    let default = in_thread(&rig, None, None);
+    let task = submit(&rig, default.clone());
+    configured(&mut peer, rig.folder.path(), Value::Null, Value::Null).await;
+    listed(&mut peer).await;
+    let turn = next_turn(&mut peer, task).await;
+    assert_eq!(turn["model"], "gpt-6.2-sol");
+    assert_eq!(turn["effort"], "low");
+
+    // Once it is on them nothing more is asked or sent.
+    let task = submit(&rig, default);
+    let turn = next_turn(&mut peer, task).await;
+    assert_eq!((turn.get("model"), turn.get("effort")), (None, None));
+
+    // The effort was the default of the other model, so it is looked up for this one.
+    let task = submit(&rig, in_thread(&rig, Some("gpt-6-astra"), None));
+    configured(&mut peer, rig.folder.path(), Value::Null, Value::Null).await;
+    listed(&mut peer).await;
+    let turn = next_turn(&mut peer, task).await;
+    assert_eq!(turn["model"], "gpt-6-astra");
+    assert_eq!(turn["effort"], "medium");
+}
+
+#[tokio::test]
+async fn the_persons_own_codex_configuration_names_the_default_ahead_of_the_model_list() {
+    let mut rig = rig();
+    let new = TurnRequest {
+        session: None,
+        ..in_thread(&rig, Some("gpt-6.2-sol"), Some("xhigh"))
+    };
+    let (mut peer, _) = first_turn(&mut rig, &new).await;
+
+    // The configured effort is the default of a model the bot names itself too.
+    let task = submit(&rig, in_thread(&rig, Some("gpt-6.2-sol"), None));
+    let folder = rig.folder.path().to_path_buf();
+    configured(&mut peer, &folder, json!("gpt-6-astra"), json!("high")).await;
+    let turn = next_turn(&mut peer, task).await;
+    assert_eq!(turn["model"], "gpt-6.2-sol");
+    assert_eq!(turn["effort"], "high");
+
+    let task = submit(&rig, in_thread(&rig, None, None));
+    configured(&mut peer, &folder, json!("gpt-6-astra"), json!("high")).await;
+    let turn = next_turn(&mut peer, task).await;
+    assert_eq!(turn["model"], "gpt-6-astra");
+    assert_eq!(turn.get("effort"), None, "it is on that effort already");
+}
+
+#[tokio::test]
+async fn a_loaded_thread_is_put_on_the_default_only_when_it_is_on_something_else() {
+    for (model, effort) in [("gpt-6-astra", "high"), ("gpt-6.2-sol", "xhigh")] {
+        let mut rig = rig();
+        let default = in_thread(&rig, None, None);
+        let (mut peer, task) = resumed(&mut rig, &default, model, effort).await;
+        let folder = rig.folder.path().to_path_buf();
+        configured(&mut peer, &folder, json!("gpt-6-astra"), json!("high")).await;
+        let turn = next_turn(&mut peer, task).await;
+        if model == "gpt-6-astra" {
+            assert_eq!((turn.get("model"), turn.get("effort")), (None, None));
+        } else {
+            assert_eq!(turn["model"], "gpt-6-astra");
+            assert_eq!(turn["effort"], "high");
+        }
+        let task = submit(&rig, default);
+        next_turn(&mut peer, task).await;
+    }
+}
+
+#[tokio::test]
+async fn a_turn_runs_as_it_is_when_codex_will_not_say_its_default() {
+    let mut rig = rig();
+    let default = in_thread(&rig, None, None);
+    let (mut peer, task) = resumed(&mut rig, &default, "gpt-6.2-sol", "xhigh").await;
+    let read = peer.expect("config/read").await;
+    peer.refuse(&read, "unknown method").await;
+    let turn = next_turn(&mut peer, task).await;
+    assert_eq!((turn.get("model"), turn.get("effort")), (None, None));
+
+    let task = submit(&rig, default);
+    let folder = rig.folder.path().to_path_buf();
+    configured(&mut peer, &folder, json!("gpt-6-astra"), json!("high")).await;
+    let turn = next_turn(&mut peer, task).await;
+    assert_eq!(turn["model"], "gpt-6-astra");
+    assert_eq!(turn["effort"], "high");
+}
+
+#[tokio::test]
+async fn choosing_another_model_or_an_effort_asks_codex_nothing_more() {
+    let mut rig = rig();
+    let new = TurnRequest {
+        session: None,
+        ..in_thread(&rig, None, None)
+    };
+    let (mut peer, first) = first_turn(&mut rig, &new).await;
+    assert_eq!((first.get("model"), first.get("effort")), (None, None));
+    for (model, effort) in [
+        (None, Some("high")),
+        (Some("gpt-6.2-sol"), Some("high")),
+        (Some("gpt-6-astra"), Some("low")),
+    ] {
+        let task = submit(&rig, in_thread(&rig, model, effort));
+        let turn = next_turn(&mut peer, task).await;
+        assert_eq!(turn.get("model"), model.map(|m| json!(m)).as_ref());
+        assert_eq!(turn["effort"], json!(effort));
+    }
 }
 
 #[tokio::test]
